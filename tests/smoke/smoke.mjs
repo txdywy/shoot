@@ -13,10 +13,10 @@ const root = path.resolve(here, '../../public');
 const out = path.join(here, 'out');
 fs.mkdirSync(out, { recursive: true });
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webp': 'image/webp' };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
-  let file = path.join(root, url === '/' ? 'index.html' : url);
+  let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404);
     res.end('not found');
@@ -64,7 +64,12 @@ async function run(viewport, label) {
   watch(page, label);
   await page.addInitScript(() => {
     const Audio = window.AudioContext || window.webkitAudioContext;
-    window.audioCheck = { scheduled: 0, running: false };
+    window.audioCheck = { scheduled: 0, running: false, media: [] };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLAudioElement && !window.audioCheck.media.includes(this)) window.audioCheck.media.push(this);
+      return play.call(this);
+    };
     if (!Audio) return;
     const orig = Audio.prototype.createOscillator;
     Audio.prototype.createOscillator = function () {
@@ -80,7 +85,13 @@ async function run(viewport, label) {
   // 三分大赛
   await page.click('[data-action="contest"]');
   await page.waitForSelector('#select.show');
-  await page.waitForFunction(() => window.audioCheck.running && window.audioCheck.scheduled >= 4, null, {timeout: 10000});
+  if (viewport.isMobile) {
+    await page.waitForFunction(() => window.audioCheck.media.some(a =>
+      a.src.includes('arena-loop-v1.mp3') && !a.paused && a.currentTime > 0.15), null, {timeout: 15000});
+    assert.equal(await page.evaluate(() => window.audioCheck.scheduled), 0);
+  } else {
+    await page.waitForFunction(() => window.audioCheck.running && window.audioCheck.scheduled >= 4, null, {timeout: 10000});
+  }
   await page.screenshot({ path: path.join(out, `${label}-2-select.png`) });
   await page.locator('.shooter-card').first().click();
   await page.waitForSelector('#money.show');
@@ -99,17 +110,17 @@ async function run(viewport, label) {
     const sequence = await page.evaluate(() => {
       const g = window.__shoot.app.game;
       const touch = document.getElementById('touch');
-      const mark = document.getElementById('aimMark');
+      const mark = document.getElementById('aimMeter');
       const send = (type, props) => touch.dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, button: 0, pointerType: 'touch', ...props,
       }));
       send('pointerdown', {pointerId: 1, clientX: 150, isPrimary: true});
       const started = g.holding;
-      const before = mark.style.transform;
+      const before = mark.style.getPropertyValue('--aim-pos');
       send('pointerup', {pointerId: 2, clientX: 150, isPrimary: false});
       const ignoredSecondFinger = g.holding;
       send('pointermove', {pointerId: 1, clientX: 102, isPrimary: true});
-      const moved = mark.style.transform !== before;
+      const moved = mark.style.getPropertyValue('--aim-pos') !== before;
       send('pointercancel', {pointerId: 1, isPrimary: true});
       return {started, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
     });
@@ -170,6 +181,14 @@ async function run(viewport, label) {
   await page.evaluate(() => document.querySelector('[data-action="back-home"], [data-action="contest"]'));
   await page.goto(base);
   await page.waitForSelector('#home.show', { timeout: 20000 });
+  await page.locator('#musicBtn').click(); // Test signal is independent of the BGM switch.
+  await page.locator('#soundBtn').click(); // Explicit test must be able to turn the master back on.
+  await page.locator('#audioTestBtn').click();
+  await page.locator('#audioStatus').filter({hasText:'播放器已启动'}).waitFor({timeout:15000});
+  await page.waitForFunction(() => window.audioCheck.media.some(a =>
+    a.src.includes('arena-fx-v1.mp3') && a.currentTime > 0.22), null, {timeout:10000});
+  assert.equal(await page.locator('#musicBtn').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('#soundBtn').getAttribute('aria-pressed'), 'true');
   await page.click('[data-action="practice"]');
   await page.locator('.shooter-card').nth(5).click();
   await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.kind === 'practice');
@@ -183,6 +202,9 @@ async function run(viewport, label) {
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });
+  await page.goto(base + 'audio-check/');
+  const check = page.locator('audio').first();
+  assert.match(await check.getAttribute('src'), /speaker-check-v1\.mp3$/);
   await ctx.close();
 }
 

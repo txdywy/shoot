@@ -16,3 +16,9 @@
 
 /css/*
   Cache-Control: no-cache
+
+/audio/*.mp3
+  Cache-Control: public, max-age=31536000, immutable
+
+/audio-check/*
+  Cache-Control: no-cache

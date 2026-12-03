@@ -5,13 +5,13 @@ import {
   makeRng, simulateRound, totalBalls,
 } from './contest.js';
 import {
-  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchVelocity, G, BALL_R,
+  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchAimedShot, G, BALL_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
-import { staminaAt, shotControl, aimAt, dragShift } from './control.js';
+import { staminaAt, shotControl, aimAt, aimResidual, dragShift } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
-import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate } from './audio.js';
+import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -97,6 +97,8 @@ function refreshHome() {
   document.querySelectorAll('#diffSeg button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty));
   $('soundBtn').textContent = settings.sound ? '声音 开' : '声音 关';
   $('musicBtn').textContent = settings.music ? '音乐 开' : '音乐 关';
+  $('soundBtn').setAttribute('aria-pressed', String(settings.sound));
+  $('musicBtn').setAttribute('aria-pressed', String(settings.music));
 }
 
 $('diffSeg').addEventListener('click', (e) => {
@@ -121,6 +123,30 @@ $('musicBtn').addEventListener('click', () => {
   if (settings.music) unlockAudio();
   refreshHome();
 });
+// User-initiated test can route through native audio even if synthesis reported "running".
+for (const [buttonId, statusId] of [['audioTestBtn', 'audioStatus'], ['pauseAudioTestBtn', 'pauseAudioStatus']]) {
+  const button = $(buttonId);
+  const status = $(statusId);
+  let attempt = 0;
+  button.addEventListener('click', () => {
+    const id = ++attempt;
+    if (!settings.sound) {
+      settings.sound = true;
+      store.set('sound', true);
+      setSound(true);
+      refreshHome();
+    }
+    status.textContent = '正在播放两声提示音…';
+    Promise.resolve(testSound({ forceMedia: true })).then(ok => {
+      if (id !== attempt) return;
+      const state = getAudioStatus();
+      status.textContent = ok ? '播放器已启动。仍无声？打开声音自检。' :
+        state.state === 'blocked' ? '浏览器拦住了播放。请再点一次，或打开声音自检。' :
+          '还没开始播放，请试试声音自检。';
+    }).catch(() => { if (id === attempt) status.textContent = '试音未启动，请打开声音自检。'; });
+  });
+}
+
 $('rulesBtn').addEventListener('click', () => show('rules'));
 
 // iOS requires an up/click activation inside the trusted event callback.
@@ -558,8 +584,9 @@ const DEFAULT_MOTION = { dip: 0.06, jump: 0.2, fade: 0 };
 function motionOf(s) {
   return s.motion || DEFAULT_MOTION;
 }
-function motionPlan(s, fill = s.fill) {
-  const m = motionOf(s);
+function motionPlan(s, fill = s.fill, jumpScale = 1) {
+  const base = motionOf(s);
+  const m = { ...base, jump: base.jump * jumpScale };
   const target = holdForValue(s.target, fill);
   const v0 = Math.sqrt(2 * G * m.jump);
   const tUp = v0 / G;
@@ -848,8 +875,12 @@ $('practiceSpots').addEventListener('click', (e) => {
 $('practiceSpots').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 function updateHint() {
+  const hint = $('hintBar');
   const show = !settings.hintSeen && app.game && app.game.started;
-  $('hintBar').classList.toggle('show', !!show);
+  if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
+    ? '按住蓄力，左右拖动对准，绿区松手'
+    : '空格蓄力，← / → 微调，绿区松手';
+  hint.classList.toggle('show', !!show);
 }
 
 function feedback(text, cls) {
@@ -935,6 +966,9 @@ function updateStamina(g) {
   $('staminaPct').textContent = String(value) + '%';
   $('staminaBar').value = value;
   panel.dataset.tired = String(value <= 42);
+  panel.dataset.strained = String(value <= 68 && value > 42);
+  const label = panel.querySelector('.stamina-label > span');
+  if (label) label.textContent = value <= 42 ? '疲劳' : value <= 68 ? '吃力' : '体力';
 }
 
 function setPortrait(g, mood) {
@@ -950,13 +984,17 @@ function setPortrait(g, mood) {
   }
 }
 
+const aimValue = (g) => aimAt(g.control.sway, g.aimShift);
 function updateAim(g, force = false) {
-  const aim = aimAt(g.control.sway, g.aimShift, !g.aimManual && settings.difficulty !== 'hard');
+  const aim = aimValue(g);
   const rounded = Math.round(aim * 100);
   if (!force && g.lastAim === rounded) return;
   g.lastAim = rounded;
-  $('aimMark').style.transform = `translateX(${rounded * 0.54}px)`;
-  $('aimMeter').dataset.centered = String(Math.abs(rounded) <= 16);
+  const panel = $('aimMeter');
+  const centered = aimResidual(aim) === 0;
+  panel.style.setProperty('--aim-pos', `${50 + rounded / 2.2}%`);
+  panel.dataset.centered = String(centered);
+  panel.dataset.correction = centered ? '已对准' : aim < 0 ? '向右微调 →' : '← 向左微调';
 }
 
 function canShoot(g, at = now()) {
@@ -978,8 +1016,7 @@ function startHold(at = now()) {
     settings.difficulty, g.kind === 'practice');
   g.shotContext = { ...currentContext(g), ...g.control };
   g.aimShift = 0;
-  g.aimManual = false;
-  g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill) };
+  g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
   layoutMeter(g);
   $('aimMeter').classList.add('show');
   updateAim(g, true);
@@ -1033,8 +1070,6 @@ touchEl.addEventListener('pointerdown', (e) => {
 });
 function moveAim(g, x) {
   const shift = dragShift(x - g.pointerX, g.pointerWidth);
-  if (shift) g.aimManual = true;
-  if (!g.aimManual) return;
   g.aimShift = shift;
   updateAim(g);
 }
@@ -1071,7 +1106,6 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat && startHold(eventSec(e))) g.key = e.code;
   } else if (g.holding && g.key && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
     e.preventDefault();
-    g.aimManual = true;
     g.aimShift = Math.max(-1.65, Math.min(1.65, g.aimShift + (e.code === 'ArrowLeft' ? -0.13 : 0.13)));
     updateAim(g);
   }
@@ -1098,13 +1132,11 @@ function shoot(g, hold) {
   const ctx = g.shotContext;
   const judge = judgeRelease(hold, s, ctx);
   const err = releaseErrors(judge, s);
-  // Positive yaw sends the ball screen-left, so a rightward correction negates it.
-  const aim = aimAt(g.control.sway, g.aimShift, !g.aimManual && settings.difficulty !== 'hard');
-  err.side -= aim * 2.55;
+  const aim = aimResidual(aimValue(g));
   // 出手点：手里球当前的世界坐标
   world.handBall.getWorldPosition(tmpV);
   const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
-  const vel = launchVelocity(from, s.arc, err);
+  const { velocity, spin } = launchAimedShot(from, s.arc, err, aim);
   const ballType = ctx.ballType;
   let shot = null;
   if (g.kind === 'practice') {
@@ -1119,7 +1151,7 @@ function shoot(g, hold) {
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.flying.push({ slot, shot, phys: createBall(from, vel), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  g.flying.push({ slot, shot, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
 
@@ -1135,8 +1167,8 @@ function shoot(g, hold) {
     if (app.game === g && !g.holding) m.classList.remove('show');
   }, 450);
   const cls = judge.grade === 'perfect' ? 'perfect' : judge.grade === 'good' ? 'good' : 'bad';
-  const aimLabel = Math.abs(aim) > 0.27 ? (aim < 0 ? ' · 偏左' : ' · 偏右') : '';
-  feedback(GRADE_TEXT[judge.grade] + aimLabel, cls);
+  const aimLabel = aim !== 0 ? (aim < 0 ? ' · 偏左' : ' · 偏右') : '';
+  feedback((judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade]) + aimLabel, cls);
   sfx.release(judge.grade === 'perfect');
   vibrate(judge.grade === 'perfect' ? 18 : 8);
 
