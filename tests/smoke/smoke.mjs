@@ -65,8 +65,17 @@ async function run(viewport, label) {
   watch(page, label);
   await page.addInitScript(() => {
     const Audio = window.AudioContext || window.webkitAudioContext;
-    window.audioCheck = { scheduled: 0, running: false, media: [] };
-    const play = HTMLMediaElement.prototype.play;
+    window.audioCheck = { scheduled: 0, running: false, media: [], cueSeeks: [] };
+    const mediaProto = HTMLMediaElement.prototype;
+    const position = Object.getOwnPropertyDescriptor(mediaProto, 'currentTime');
+    Object.defineProperty(mediaProto, 'currentTime', {
+      ...position,
+      set(value) {
+        if (this instanceof HTMLAudioElement && this.src.includes('arena-fx-v2.mp3')) window.audioCheck.cueSeeks.push(value);
+        return position.set.call(this,value);
+      },
+    });
+    const play = mediaProto.play;
     HTMLMediaElement.prototype.play = function () {
       if (this instanceof HTMLAudioElement && !window.audioCheck.media.includes(this)) window.audioCheck.media.push(this);
       return play.call(this);
@@ -88,7 +97,7 @@ async function run(viewport, label) {
   await page.waitForSelector('#select.show');
   if (viewport.isMobile) {
     await page.waitForFunction(() => window.audioCheck.media.some(a =>
-      a.src.includes('arena-loop-v1.mp3') && !a.paused && a.currentTime > 0.15), null, {timeout: 15000});
+      a.src.includes('arena-loop-v2.mp3') && !a.paused && a.currentTime > 0.15), null, {timeout: 15000});
     assert.equal(await page.evaluate(() => window.audioCheck.scheduled), 0);
   } else {
     await page.waitForFunction(() => window.audioCheck.running && window.audioCheck.scheduled >= 4, null, {timeout: 10000});
@@ -187,7 +196,7 @@ async function run(viewport, label) {
   await page.locator('#audioTestBtn').click();
   await page.locator('#audioStatus').filter({hasText:'播放器已启动'}).waitFor({timeout:15000});
   await page.waitForFunction(() => window.audioCheck.media.some(a =>
-    a.src.includes('arena-fx-v1.mp3') && a.currentTime > 0.22), null, {timeout:10000});
+    a.src.includes('arena-fx-v2.mp3') && a.currentTime > 0.22), null, {timeout:10000});
   assert.equal(await page.locator('#musicBtn').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#soundBtn').getAttribute('aria-pressed'), 'true');
   await page.click('[data-action="practice"]');
@@ -196,6 +205,19 @@ async function run(viewport, label) {
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
   await hold(page, t2);
+  // Feed the same collision records emitted by physics to the real game loop
+  // while the projectile is in play. Verify the native sprite hears all three.
+  await page.waitForFunction(() => window.__shoot.app.game.flying.length > 0);
+  await page.evaluate(() => {
+    const f=window.__shoot.app.game.flying[0].phys;
+    window.audioCheck.cueSeeks.length=0;
+    f.events.push({type:'rim',speed:2},{type:'board',speed:3},{type:'net',speed:2});
+  });
+  await page.waitForFunction(() => {
+    const s=window.audioCheck.cueSeeks;
+    const r=s.indexOf(2.6), b=s.indexOf(3.5), n=s.indexOf(4.75);
+    return r>=0 && b>r && n>b;
+  },null,{timeout:10000});
   await page.waitForTimeout(2500);
   const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
   if (ps !== 1) throw new Error(`practice shots ${ps}`);

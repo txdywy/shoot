@@ -6,6 +6,12 @@ const CUES = {
   tick: [9.85, 0.25], buzzer: [10.4, 0.93],
 };
 
+const IMPACTS = new Set(['swish', 'rim', 'board']);
+const MAX_QUEUED_IMPACTS = 3;
+const IMPACT_ATTACK = 0.13;
+const READY = Promise.resolve(true);
+const priority = (cue) => cue === 'test' ? 4 : IMPACTS.has(cue) ? 3 : cue === 'bounce' ? 2 : 1;
+
 export function prefersMediaAudio(nav = globalThis.navigator) {
   return Boolean(nav && (/iPhone|iPad|iPod/i.test(nav.userAgent || '')
     || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)));
@@ -19,8 +25,8 @@ export function createMediaAudio({
   makeAudio = () => new Audio(),
   nav = globalThis.navigator,
   page = globalThis.document,
-  musicURL = new URL('../audio/arena-loop-v1.mp3', import.meta.url).href,
-  fxURL = new URL('../audio/arena-fx-v1.mp3', import.meta.url).href,
+  musicURL = new URL('../audio/arena-loop-v2.mp3', import.meta.url).href,
+  fxURL = new URL('../audio/arena-fx-v2.mp3', import.meta.url).href,
 } = {}) {
   let music = null;
   let sprite = null;
@@ -34,6 +40,10 @@ export function createMediaAudio({
   let timer = null;
   let cueSequence = 0;
   let musicSequence = 0;
+  let lastUnlockAt = -Infinity;
+  let unlockPending = null;
+  let activeCue = null;
+  const pendingImpacts = [];
 
   function init() {
     if (music && sprite) return;
@@ -52,9 +62,25 @@ export function createMediaAudio({
       if (musicState === 'playing' && track.paused) musicState = 'paused';
     });
     effects.addEventListener('error', () => {
+      interruptCue();
       primed = false;
       soundState = 'failed';
     });
+    effects.addEventListener('pause', () => {
+      // System audio interruption can pause the element without changing page visibility.
+      if (soundState === 'playing' && activeCue && effects.paused) {
+        primed = false;
+        interruptCue();
+      }
+    });
+    effects.addEventListener('timeupdate', () => {
+      if (soundState === 'playing' && activeCue && !effects.seeking && effects.currentTime >= activeCue.end - 0.015) {
+        activeCue.finish();
+      } else if (soundState === 'playing') {
+        activeCue?.advanceAfterAttack();
+      }
+    });
+    effects.addEventListener('ended', () => activeCue?.finish());
     music = track;
     sprite = effects;
     applyVolume();
@@ -64,7 +90,7 @@ export function createMediaAudio({
     // iOS may always use device volume; muted settings use pause instead.
     try {
       if (music) music.volume = mode === 'play' ? 0.25 : 0.55;
-      if (sprite) sprite.volume = 0.9;
+      if (sprite) sprite.volume = 1;
     } catch {
       // Volume control is optional on mobile.
     }
@@ -78,8 +104,14 @@ export function createMediaAudio({
     }
   }
 
+  function clearPendingImpacts() {
+    while (pendingImpacts.length) pendingImpacts.shift().resolve(false);
+  }
+
   function interruptCue() {
     ++cueSequence;
+    activeCue = null;
+    clearPendingImpacts();
     if (timer !== null) clearTimeout(timer);
     timer = null;
     sprite?.pause();
@@ -121,6 +153,7 @@ export function createMediaAudio({
     const [start, length] = cue;
     const end = start + length;
     const seq = ++cueSequence;
+    const startedAt = Date.now();
     if (timer !== null) clearTimeout(timer);
     timer = null;
     soundState = 'loading';
@@ -128,9 +161,46 @@ export function createMediaAudio({
       if (seq !== cueSequence) return;
       if (timer !== null) clearTimeout(timer);
       timer = null;
-      sprite.pause();
+      activeCue = null;
       soundState = 'ready';
+      if (pendingImpacts.length && enabled && !page?.hidden) {
+        const next = pendingImpacts.shift();
+        // Seek the same already-playing element without pausing between hits.
+        // This preserves the iOS media element's existing playback permission.
+        playCue(next.key).then(next.resolve);
+        return;
+      }
+      sprite.pause();
     };
+    function advanceAfterAttack() {
+      if (seq !== cueSequence || !IMPACTS.has(key) || !pendingImpacts.length || sprite.seeking) return false;
+      if (sprite.currentTime < start + IMPACT_ATTACK) return false;
+      finish();
+      return true;
+    }
+    const expedite = () => {
+      if (seq !== cueSequence || soundState !== 'playing' || advanceAfterAttack()) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(monitor, 15);
+    };
+    function monitor() {
+      if (seq !== cueSequence) return;
+      if (advanceAfterAttack()) return;
+      if ((!sprite.seeking && sprite.currentTime >= end - 0.015) || sprite.ended || Date.now() >= deadline) {
+        finish();
+        return;
+      }
+      timer = setTimeout(monitor, 15);
+    }
+    let deadline = Infinity;
+    activeCue = { key, startedAt, end, finish, advanceAfterAttack, expedite };
+    function onError(error) {
+      if (seq !== cueSequence) return false;
+      interruptCue();
+      soundState = failure(error);
+      primed = false;
+      return false;
+    }
     // iOS can reject early seeks until metadata is known. Keep the play() call
     // in the gesture and retry the same seek on metadata, without restarting.
     function seek() {
@@ -147,41 +217,52 @@ export function createMediaAudio({
     seek();
     try {
       return Promise.resolve(sprite.play()).then(() => {
-        if (seq !== cueSequence) return false;
+        if (seq !== cueSequence) {
+          if (!enabled || page?.hidden) sprite.pause();
+          return false;
+        }
         primed = true;
         if (primer) {
           finish();
         } else {
           soundState = 'playing';
           // Use media time so a slow seek doesn't clip the requested effect.
-          const deadline = Date.now() + (length + 1) * 1000;
-          const monitor = () => {
-            if (seq !== cueSequence) return;
-            if (sprite.currentTime >= end - 0.015 || sprite.ended || Date.now() >= deadline) {
-              finish();
-              return;
-            }
-            timer = setTimeout(monitor, 15);
-          };
-          timer = setTimeout(monitor, Math.max(15, (length - 0.04) * 1000));
+          deadline = Date.now() + (length + 1) * 1000;
+          timer = setTimeout(monitor, pendingImpacts.length ? 15 : Math.max(15, (length - 0.04) * 1000));
         }
         return true;
-      }).catch((error) => {
-        if (seq === cueSequence) {
-          soundState = failure(error);
-          primed = false;
-        }
-        return false;
-      });
+      }).catch(onError);
     } catch (error) {
-      soundState = failure(error);
-      primed = false;
-      return Promise.resolve(false);
+      return Promise.resolve(onError(error));
     }
+  }
+
+  function play(key) {
+    if (!sprite || !enabled || page?.hidden || !unlocked || !Object.prototype.hasOwnProperty.call(CUES, key)) return Promise.resolve(false);
+    if (activeCue?.key === 'test') return Promise.resolve(false);
+    if (IMPACTS.has(activeCue?.key)) {
+      if (!IMPACTS.has(key)) return Promise.resolve(false);
+      const now = Date.now();
+      const last = pendingImpacts[pendingImpacts.length - 1] || activeCue;
+      if (last.key === key && now - last.startedAt < 70) return Promise.resolve(false);
+      if (pendingImpacts.length >= MAX_QUEUED_IMPACTS) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        pendingImpacts.push({ key, startedAt: now, resolve });
+        activeCue.expedite();
+      });
+    }
+    if (activeCue?.key && priority(activeCue.key) > priority(key)) return Promise.resolve(false);
+    return playCue(key);
   }
 
   function unlock(test = false) {
     if (!enabled || page?.hidden) return Promise.resolve(false);
+    const now = Date.now();
+    if (!test && unlocked && primed && (!musicOn || (musicState === 'playing' && !music?.paused))) return READY;
+    // The same interaction may arrive as touchend, click and a gameplay call.
+    if (!test && unlockPending && now - lastUnlockAt < 180
+      && (soundState === 'loading' || musicState === 'loading')) return unlockPending;
+    lastUnlockAt = now;
     setAudioSession();
     try {
       init();
@@ -193,10 +274,13 @@ export function createMediaAudio({
     unlocked = true;
     // Recovery and retry calls are made synchronously with the trusted event.
     // Start the audible diagnostic first so the music cannot steal its gesture.
+    if (test) clearPendingImpacts();
     const effect = test ? playCue('test')
       : !primed && soundState !== 'loading' ? playCue(null, true) : Promise.resolve(primed);
     const track = startMusic(true);
-    return test ? effect : Promise.all([effect, track]).then(([a, b]) => a || b);
+    if (test) return effect;
+    unlockPending = Promise.all([effect, track]).then(([a, b]) => a || b);
+    return unlockPending;
   }
 
   function status() {
@@ -215,7 +299,7 @@ export function createMediaAudio({
   return {
     unlock,
     status,
-    play: playCue,
+    play,
     setSound(on) {
       enabled = Boolean(on);
       if (!enabled) {

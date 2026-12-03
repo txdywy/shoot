@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createQuality} from '../public/js/scene.js';
+
+function simulate(config = {}) {
+  const changes = [];
+  const q = createQuality({setPixelRatio: (v) => changes.push(v)}, {dpr: 3, coarse: true, forced: 0, ...config});
+  let elapsed = 0;
+  const frames = (count, seconds) => {
+    for (let i = 0; i < count; i += 1) {
+      elapsed += seconds * 1000;
+      q.sample(seconds, elapsed);
+    }
+  };
+  return {q, changes, frames};
+}
+
+test('sustained slowdown can reduce render size and real headroom restores original sharpness', () => {
+  const {q, changes, frames} = simulate();
+  frames(95, .03);
+  assert.equal(q.level, 1.25);
+  frames(600, 1/60);
+  assert.equal(q.level, 1.5);
+  assert.deepEqual(changes.slice(0, 3), [1.5, 1.25, 1.5]);
+  frames(600, 1/60);
+  assert.equal(q.level, 2);
+});
+
+test('isolated main-thread spike, hidden gap, and sustained load respect the 1x sharpness floor', () => {
+  const {q, changes, frames} = simulate();
+  frames(60, 1/60); frames(1, .1); frames(60, 1/60);
+  frames(1, 3);
+  frames(60, 1/60);
+  assert.deepEqual(changes, [1.5]);
+  frames(280, .035);
+  assert.equal(q.level, 1);
+  assert.deepEqual(changes, [1.5, 1.25, 1]);
+});
+
+test('manual DPR and a display below 1x stay fixed', () => {
+  for (const cfg of [{forced:.85},{dpr:.9}]) {
+    const {q, changes, frames} = simulate(cfg);
+    frames(380,.04);frames(480,1/60);
+    assert.deepEqual(changes,[cfg.forced??cfg.dpr]);
+    assert.equal(q.level,cfg.forced??cfg.dpr);
+  }
+});
+
+test('severe foreground stutter downshifts quickly instead of treating every spike as tab wake', () => {
+  const {q, changes, frames} = simulate();
+  for (let i = 0; i < 24; i += 1) {
+    frames(2, .065);
+    frames(1, .24);
+  }
+  assert.equal(q.level, 1);
+  assert.deepEqual(changes, [1.5, 1.25, 1]);
+});
