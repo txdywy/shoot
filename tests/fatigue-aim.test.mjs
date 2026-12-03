@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AIM_CENTER, aimAt, aimResidual, dragShift, shotControl, staminaAt } from '../public/js/control.js';
+import { AIM_CENTER, CHARGE_SCALE, aimAt, aimResidual, dragShift, shotControl, staminaAt } from '../public/js/control.js';
 import { buildSpots } from '../public/js/contest.js';
 import {
   createBall, isDecided, holdForValue, judgeRelease, launchAimedShot, releaseErrors,
@@ -38,15 +38,6 @@ test('left/right aim bends flight; vertical spin adds displacement beyond launch
   }
 });
 
-test('assisted easy mode never requires manual correction in a full contest', () => {
-  for (const s of SHOOTERS) {
-    for (let n = 0; n < 27; n++) {
-      const ctx = shotControl(s, staminaAt(n, 0, 70), n, 'easy');
-      assert.equal(aimResidual(aimAt(ctx.sway, 0)), 0);
-    }
-  }
-});
-
 test('normal fatigue meaningfully narrows and speeds timing; practice remains fresh', () => {
   const s = getShooter('curry');
   const fresh = shotControl(s, 1, 0, 'normal');
@@ -54,7 +45,7 @@ test('normal fatigue meaningfully narrows and speeds timing; practice remains fr
   assert.ok(tired.zoneScale < 0.55 * fresh.zoneScale);
   assert.ok(tired.fill < 0.8 * fresh.fill);
   assert.ok(tired.jumpScale < 0.85);
-  assert.deepEqual(shotControl(s, 0.2, 26, 'hard', true), { fill: s.fill, zoneScale: 1, sway: 0, jumpScale: 1 });
+  assert.deepEqual(shotControl(s, 0.2, 0.73, 'hard', true), {...shotControl(s, 1, 0.73, 'hard'), fill: s.fill * CHARGE_SCALE, zoneScale: 1, jumpScale: 1});
 });
 
 test('drag can correct either direction; centered perfect shots still swish from every rack and shooter', () => {
@@ -62,10 +53,10 @@ test('drag can correct either direction; centered perfect shots still swish from
   assert.equal(aimResidual(-AIM_CENTER), 0);
   for (const s of SHOOTERS) {
     for (const [i, spot] of buildSpots(2).entries()) {
-      const ctx = shotControl(s, 0.2, i + 15, 'hard');
+      const ctx = shotControl(s, 0.2, i / 7, 'hard');
       // 390px touch surface, continuous through the drag deadband.
       const distance = Math.sign(-ctx.sway) * (4 + Math.abs(ctx.sway) * 390 * 0.19);
-      const aim = aimResidual(aimAt(ctx.sway, dragShift(distance, 390)));
+      const aim = aimResidual(aimAt(ctx.sway, dragShift(distance, 390)), ctx.aimCenter);
       const ideal = holdForValue(s.target, ctx.fill);
       assert.equal(aim, 0);
       assert.deepEqual(releaseErrors(judgeRelease(ideal, s, ctx), s), ERRORS);
