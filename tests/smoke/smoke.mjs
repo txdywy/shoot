@@ -93,7 +93,11 @@ async function run(viewport, label) {
       await page.screenshot({ path: path.join(out, `${label}-6-flight.png`) });
     }
   }
-  await page.waitForTimeout(2500);
+  // 等 3 个球都落定。CI 上用软件渲染，帧率低，游戏时间走得比真实时间慢，所以按状态等，不按固定时长等。
+  await page.waitForFunction(() => {
+    const r = window.__shoot.app.game.round;
+    return r.attempts >= 3 && r.results.filter((x) => x.made !== null).length >= 3;
+  }, null, { timeout: 20000 }).catch(() => {});
   const st = await page.evaluate(() => {
     const r = window.__shoot.app.game.round;
     return { attempts: r.attempts, resolved: r.results.filter((x) => x.made !== null).length, score: r.score };
