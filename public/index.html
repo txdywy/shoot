@@ -9,6 +9,22 @@
   <meta name="format-detection" content="telephone=no" />
   <meta name="description" content="SHOOT 三分大赛：选一位 NBA 传奇射手，按全明星三分大赛规则，在浏览器里投 70 秒三分。" />
   <title>SHOOT 三分大赛</title>
+  <!-- Google Analytics for the production game -->
+  <script>
+    if (location.origin === 'https://shoot.hackx64.eu.org') {
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        window.dataLayer.push(arguments);
+      }
+      gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
+      gtag('js', new Date());
+
+      const googleTag = document.createElement('script');
+      googleTag.async = true;
+      googleTag.src = 'https://www.googletagmanager.com/gtm.js?id=G-6HBD5Z7KJE';
+      document.head.append(googleTag);
+    }
+  </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/style.css?v=8" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
