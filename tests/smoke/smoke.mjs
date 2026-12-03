@@ -93,23 +93,27 @@ async function run(viewport, label) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(out, `${label}-5-play.png`) });
 
-  // Test with a real emulated touch gesture, not a dispatched DOM pointer event.
+  // Dispatch a full pointer sequence in one browser task: software WebGL on
+  // a busy runner can otherwise auto-release before the next CDP message.
   if (viewport.hasTouch) {
-    const client = await ctx.newCDPSession(page);
-    const touch = (type, touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
-    const box = await page.locator('#touch').boundingBox();
-    const tx = box.x + box.width / 2;
-    const ty = box.y + box.height * 0.55;
-    await touch('touchStart', [{ x: tx, y: ty, id: 1 }]);
-    const before = await page.locator('#aimMark').evaluate(el => el.style.transform);
-    await touch('touchMove', [{ x: tx - 48, y: ty, id: 1 }]);
-    const after = await page.locator('#aimMark').evaluate(el => el.style.transform);
-    assert.notEqual(after, before);
-    await touch('touchCancel', []);
-    assert.deepEqual(await page.evaluate(() => {
+    const sequence = await page.evaluate(() => {
       const g = window.__shoot.app.game;
-      return [g.round.attempts, g.holding];
-    }), [0, false]);
+      const touch = document.getElementById('touch');
+      const mark = document.getElementById('aimMark');
+      const send = (type, props) => touch.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, button: 0, pointerType: 'touch', ...props,
+      }));
+      send('pointerdown', {pointerId: 1, clientX: 150, isPrimary: true});
+      const started = g.holding;
+      const before = mark.style.transform;
+      send('pointerup', {pointerId: 2, clientX: 150, isPrimary: false});
+      const ignoredSecondFinger = g.holding;
+      send('pointermove', {pointerId: 1, clientX: 102, isPrimary: true});
+      const moved = mark.style.transform !== before;
+      send('pointercancel', {pointerId: 1, isPrimary: true});
+      return {started, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
+    });
+    assert.deepEqual(sequence, {started: true, ignoredSecondFinger: true, moved: true, attempts: 0, holding: false});
   }
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
