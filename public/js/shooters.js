@@ -1,0 +1,160 @@
+// 球员投篮参数。数值是按每位球员公认的投篮风格换算出来的游戏参数，不是官方数据。
+//
+// fill      从按下到出手顶点的时间（秒），越小出手越快
+// target    出手点在力度条上的位置（0-1），快出手的人在上升途中就出手，高点出手的人更晚
+// zoneMs    命中判定窗口（毫秒），越大越稳定
+// noise     出手的随机偏差系数，越小姿势越稳定
+// arc       出手角度（度）
+// release   出手高度（米）
+// hotSpot   最顺手的投篮点（0=右侧底角 … 4=左侧底角）
+// ai        电脑模拟时每球的基础命中率
+// trait     个人特性，会在比赛中改变判定窗口
+
+export const STATION_NAMES = ['右侧底角', '右侧 45°', '弧顶', '左侧 45°', '左侧底角'];
+
+export const SHOOTERS = [
+  {
+    id: 'curry',
+    nameCn: '斯蒂芬·库里',
+    nameEn: 'Stephen Curry',
+    team: 'WARRIORS',
+    number: '30',
+    colors: { base: '#1D428A', accent: '#FFC72C', text: '#FFC72C' },
+    style: '出手极快，球在上升途中就离手，弧线高，越投越热。',
+    honors: '三分大赛冠军 2015、2021',
+    fill: 0.56, target: 0.80, zoneMs: 128, noise: 0.55, arc: 49, release: 2.42,
+    hotSpot: 2, ai: 0.64,
+    trait: { type: 'heat', name: '越投越热', desc: '连中 3 球后进入火热状态，判定窗口 +25%' },
+  },
+  {
+    id: 'klay',
+    nameCn: '克莱·汤普森',
+    nameEn: 'Klay Thompson',
+    team: 'WARRIORS',
+    number: '11',
+    colors: { base: '#1D428A', accent: '#FFC72C', text: '#FFFFFF' },
+    style: '接球就投，动作最简洁，出手节奏像节拍器一样稳。',
+    honors: '三分大赛冠军 2016',
+    fill: 0.52, target: 0.84, zoneMs: 118, noise: 0.6, arc: 46, release: 2.48,
+    hotSpot: 1, ai: 0.61,
+    trait: { type: 'streak', name: '手感爆棚', desc: '连中 4 球后判定窗口 +35%，断了就清零' },
+  },
+  {
+    id: 'allen',
+    nameCn: '雷·阿伦',
+    nameEn: 'Ray Allen',
+    team: 'SONICS',
+    number: '34',
+    colors: { base: '#00653A', accent: '#FFC200', text: '#FFFFFF' },
+    style: '教科书式的投篮姿势，每一次出手都几乎一模一样。',
+    honors: '三分大赛冠军 2001',
+    fill: 0.62, target: 0.86, zoneMs: 122, noise: 0.35, arc: 47, release: 2.46,
+    hotSpot: 0, ai: 0.62,
+    trait: { type: 'pure', name: '完美姿势', desc: '随机偏差最小，完美出手判定更宽' },
+  },
+  {
+    id: 'miller',
+    nameCn: '雷吉·米勒',
+    nameEn: 'Reggie Miller',
+    team: 'PACERS',
+    number: '31',
+    colors: { base: '#002D62', accent: '#FDBB30', text: '#FDBB30' },
+    style: '出手快、弧线高，越到最后越敢投，关键时刻最冷血。',
+    honors: '著名关键先生',
+    fill: 0.58, target: 0.82, zoneMs: 112, noise: 0.6, arc: 48, release: 2.4,
+    hotSpot: 4, ai: 0.58,
+    trait: { type: 'clutch', name: '关键先生', desc: '最后 15 秒判定窗口 +30%' },
+  },
+  {
+    id: 'bird',
+    nameCn: '拉里·伯德',
+    nameEn: 'Larry Bird',
+    team: 'CELTICS',
+    number: '33',
+    colors: { base: '#007A33', accent: '#FFFFFF', text: '#FFFFFF' },
+    style: '出手点高、节奏从容，大赛前就问别人谁来争第二。',
+    honors: '三分大赛冠军 1986、1987、1988',
+    fill: 0.7, target: 0.88, zoneMs: 114, noise: 0.5, arc: 46, release: 2.55,
+    hotSpot: 3, ai: 0.6,
+    trait: { type: 'money', name: '花球大师', desc: '花球判定窗口 +30%' },
+  },
+  {
+    id: 'dirk',
+    nameCn: '德克·诺维茨基',
+    nameEn: 'Dirk Nowitzki',
+    team: 'MAVERICKS',
+    number: '41',
+    colors: { base: '#00538C', accent: '#B8C4CA', text: '#FFFFFF' },
+    style: '七尺长人的高点出手，节奏偏慢但几乎没法干扰。',
+    honors: '三分大赛冠军 2006',
+    fill: 0.76, target: 0.9, zoneMs: 110, noise: 0.5, arc: 45, release: 2.95,
+    hotSpot: 2, ai: 0.58,
+    trait: { type: 'deep', name: '高点出手', desc: '超远球判定窗口不缩小，还 +15%' },
+  },
+  {
+    id: 'lillard',
+    nameCn: '达米恩·利拉德',
+    nameEn: 'Damian Lillard',
+    team: 'BLAZERS',
+    number: '0',
+    colors: { base: '#111111', accent: '#E03A3E', text: '#FFFFFF' },
+    style: '从 logo 附近也敢出手，射程无限，越远越兴奋。',
+    honors: '三分大赛冠军 2023、2024、2026',
+    fill: 0.6, target: 0.84, zoneMs: 112, noise: 0.6, arc: 46, release: 2.4,
+    hotSpot: 2, ai: 0.6,
+    trait: { type: 'logo', name: 'Dame Time', desc: '超远球判定窗口 +35%' },
+  },
+  {
+    id: 'jordan',
+    nameCn: '迈克尔·乔丹',
+    nameEn: 'Michael Jordan',
+    team: 'BULLS',
+    number: '23',
+    colors: { base: '#CE1141', accent: '#000000', text: '#FFFFFF' },
+    style: '中距离之王，三分不是强项，但投丢一球后会更专注。',
+    honors: '6 次总冠军',
+    fill: 0.64, target: 0.86, zoneMs: 92, noise: 0.85, arc: 45, release: 2.55,
+    hotSpot: 1, ai: 0.5,
+    trait: { type: 'killer', name: '杀手本能', desc: '投丢后下一球判定窗口 +30%' },
+  },
+  {
+    id: 'kobe',
+    nameCn: '科比·布莱恩特',
+    nameEn: 'Kobe Bryant',
+    team: 'LAKERS',
+    number: '24',
+    colors: { base: '#FDB927', accent: '#552583', text: '#552583' },
+    style: '后仰节奏、弧线偏高，体能好，越投越稳，不会疲劳。',
+    honors: '5 次总冠军',
+    fill: 0.66, target: 0.87, zoneMs: 96, noise: 0.8, arc: 48, release: 2.6,
+    hotSpot: 3, ai: 0.51,
+    trait: { type: 'mamba', name: '曼巴精神', desc: '后面几个点不会疲劳，判定窗口不缩小' },
+  },
+  {
+    id: 'lebron',
+    nameCn: '勒布朗·詹姆斯',
+    nameEn: 'LeBron James',
+    team: 'LAKERS',
+    number: '23',
+    colors: { base: '#552583', accent: '#FDB927', text: '#FDB927' },
+    style: '力量型投篮，出手平、球速快，远距离不吃力但稳定性一般。',
+    honors: '4 次总冠军',
+    fill: 0.68, target: 0.86, zoneMs: 94, noise: 0.85, arc: 44, release: 2.6,
+    hotSpot: 2, ai: 0.52,
+    trait: { type: 'power', name: '力量出手', desc: '超远球判定窗口不缩小' },
+  },
+];
+
+export function getShooter(id) {
+  return SHOOTERS.find((s) => s.id === id) || SHOOTERS[0];
+}
+
+// 给选人卡片用的三项评分（0-100）
+export function ratings(s) {
+  const clamp = (v) => Math.max(10, Math.min(99, Math.round(v)));
+  return {
+    speed: clamp(100 - (s.fill - 0.5) * 220),
+    steady: clamp((s.zoneMs - 80) * 1.4 + (1 - s.noise) * 40 + 30),
+    arc: clamp((s.arc - 42) * 11 + 20),
+  };
+}
