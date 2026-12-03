@@ -33,16 +33,20 @@ npm test           # 规则和投篮物理测试
 npm run smoke      # 用无头 Chromium 在手机和电脑尺寸下各打一轮
 ```
 
-## 部署到 Cloudflare Pages
+## 部署
 
-连接这个 GitHub 仓库，设置：
+已经接好 GitHub Actions 自动部署到 Cloudflare Workers（`.github/workflows/cloudflare.yml`）：
 
-- Framework preset：None
-- Build command：留空
-- Build output directory：`public`
-- Production branch：`main`
+- 提到 `main` 的 PR 会先跑一遍 `wrangler deploy --dry-run` 检查。
+- 推到 `main` 会部署到 https://shoot.hackx64.eu.org ，再检查 `/healthz` 返回正常。
+- 也可以在 Actions 里对 `main` 手动 Run workflow。
 
-部署好以后在 Pages 项目的 Custom domains 里加上自己的域名就行。
+Worker（`src/index.mjs`）只负责 `/healthz`，`public/` 里的游戏文件用 Workers 静态资源直接发出去（见 `wrangler.jsonc` 的 `assets`）。
+
+需要的仓库 Secrets（Settings → Secrets and variables → Actions）：
+
+- `CLOUDFLARE_ACCOUNT_ID`：拥有 `hackx64.eu.org` 这个 zone 的账号 ID。
+- `CLOUDFLARE_API_TOKEN`：对这个账号有 Workers Scripts: Edit，对 `hackx64.eu.org` 有 Zone: Read 和 Workers Routes: Edit 的 API Token。
 
 ## 技术
 
