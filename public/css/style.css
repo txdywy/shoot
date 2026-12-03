@@ -132,6 +132,13 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   margin-bottom: 12px;
 }
 .screen-head h2 { margin: 0; font-size: 20px; }
+#money .screen-head { width: min(440px, 100%); gap: 8px; }
+#money .screen-head .icon-btn { flex: 0 0 44px; height: 44px; }
+#money .screen-head h2 { min-width: 0; font-size: clamp(14px, 4.3vw, 20px); }
+.start-cta { flex: none; width: auto; min-height: 44px; margin: 0 0 0 auto; padding: 10px 12px;
+  border-radius: 12px; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
+.start-cta[hidden] { display: none; }
+.start-cta:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 
 .hint { color: var(--muted); font-size: 14px; line-height: 1.6; }
 
@@ -242,6 +249,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .money-court .spot { cursor: pointer; }
 
 /* ---------- 榜单 ---------- */
+.board-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; text-align: left; }
+.board-heading { min-width: 0; }
+.board-head h2 { margin: 4px 0 0; font-size: clamp(17px, 5vw, 22px); }
 .board-phase { font: 900 12px var(--display); letter-spacing: 3px; color: var(--gold); }
 .board-sub { color: var(--muted); font-size: 14px; margin: -6px 0 12px; line-height: 1.5; }
 .board-list { list-style: none; padding: 0; margin: 0 0 6px; text-align: left; }
@@ -537,19 +547,25 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-portrait[data-mood=miss] svg { animation: portrait-wince .24s ease-out both; }
 @keyframes portrait-pop { 50% { transform: translateY(-6px) scale(1.07); } }
 @keyframes portrait-wince { 45% { transform: rotate(-7deg) translateY(3px); } }
-.aim-meter {
-  position: absolute; left: 50%; bottom: clamp(113px, 22vh, 190px); transform: translateX(-50%);
-  width: 132px; padding: 6px 8px 9px; border-radius: 9px; display: none;
-  background: rgba(7,12,27,.88); border: 1px solid rgba(233,242,255,.24);
-  color: #eef4ff; text-align: center; font: 650 10px var(--font); letter-spacing: 1px;
+.reticle {
+  display: none; position: absolute; left: 0; top: 0; z-index: 1;
+  pointer-events: none; color: #fff5db;
 }
-.aim-meter.show { display: block; }
-.aim-meter::after { content: attr(data-correction); display: block; margin-top: 7px; color: #ffe0a1; letter-spacing: 0; }
-.aim-meter[data-centered=true]::after { color: #a3fad9; }
-.aim-track { position: relative; height: 4px; border-radius: 9px; margin-top: 8px; background: #4b5b76; }
-.aim-track i { position: absolute; left: 50%; width: 12.72%; height: 8px; top: -2px; margin-left: -6.36%; background: #589680; border-radius: 4px; }
-.aim-track b { position: absolute; top: -3px; left: var(--aim-pos, 50%); width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffcf69; box-shadow: 0 0 0 1px #0a1725; }
-.aim-meter[data-centered=true] .aim-track b { background: #a3fad9; }
+.reticle.show { display: block; will-change: transform; }
+.reticle.centered { color: #80ffd1; }
+.reticle i {
+  display: block; width: 29px; height: 29px; margin: -14.5px;
+  border: 1.5px solid currentColor; border-radius: 50%;
+  box-shadow: 0 0 0 1px #102034, inset 0 0 0 1px #102034;
+  background:
+    radial-gradient(circle at center, currentColor 0 1.5px, #102034 2px, transparent 2.8px),
+    linear-gradient(currentColor,currentColor) left center / 4px 1px no-repeat,
+    linear-gradient(currentColor,currentColor) right center / 4px 1px no-repeat,
+    linear-gradient(currentColor,currentColor) center top / 1px 4px no-repeat,
+    linear-gradient(currentColor,currentColor) center bottom / 1px 4px no-repeat;
+}
+.meter[data-phase="fall"] .meter-fill { background: linear-gradient(0deg, #ffe1a2, #ff985c); }
+.meter[data-phase="fall"] .meter-zone { background: rgba(89, 255, 190, .34); }
 @media (max-width: 370px) {
   .hud-top { left: 8px; right: 8px; gap: 5px; }
   .hud-score, .hud-time { min-width: 62px; padding-inline: 6px; }
@@ -558,7 +574,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   .hud-dots i { width: 7px; height: 7px; }
 }
 @media (max-height: 520px) {
-  .aim-meter { left: calc(50% + 68px); bottom: 14px; }
   .hud-jersey { width: 62px; }
   .hud-jersey canvas { width: 62px; }
 }
@@ -577,25 +592,4 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 @keyframes fb-quiet-again { 0%, 75% { opacity: 1; } to { opacity: 0; } }
 
 
-/* Direction confirmation and power are separate visual beats. */
-.aim-clock { height: 3px; margin-top: 7px; border-radius: 99px; overflow: hidden; background: #293752; visibility: hidden; }
-.aim-clock i { display: block; width: 100%; height: 100%; transform-origin: left center;
-  transform: scaleX(var(--aim-progress, 0)); background: #a3fad9; }
-.aim-meter[data-phase="aim"] .aim-clock i { will-change: transform; }
-.aim-meter[data-phase="aim"] .aim-clock { visibility: visible; }
-.aim-phase-locked { display: none; }
-.aim-meter[data-phase="charge"] .aim-phase-aim { display: none; }
-.aim-meter[data-phase="charge"] .aim-phase-locked { display: inline; color: #a3fad9; }
-.aim-meter[data-phase="charge"] { border-color: #497b77; }
-.meter.show[data-phase="aim"] { opacity: .34; }
 .meter[data-phase="timeout"] { border-color: var(--red); }
-
-/* Move the dot in the compositor rather than writing its layout position. */
-.aim-track b, .aim-meter[data-centered=true] .aim-track b {
-  left: 0; width: 100%; height: 0; margin-left: 0; box-shadow: none;
-  background: none; transform: translateX(calc(var(--aim-pos, 50%) - 50%));
-}
-.aim-meter.show .aim-track b { will-change: transform; }
-.aim-track b::after { content:""; display:block; position:absolute; left:50%; width:10px; height:10px;
-  transform:translateX(-50%); border-radius:50%; background:#ffcf69; box-shadow:0 0 0 1px #0a1725; }
-.aim-meter[data-centered=true] .aim-track b::after { background:#a3fad9; }

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
+import worker from '../../src/index.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../public');
@@ -14,16 +15,43 @@ const out = path.join(here, 'out');
 fs.mkdirSync(out, { recursive: true });
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webp': 'image/webp' };
-const server = http.createServer((req, res) => {
-  const url = decodeURIComponent(req.url.split('?')[0]);
-  let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+// Exercise the production Worker for MP3 requests, including native Range
+// seeks to the rim cue, instead of a static server that ignores bytes ranges.
+function assetPath(url) {
+  const pathname = decodeURIComponent(url.pathname);
+  const file = path.resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
+  return file.startsWith(root + path.sep) && fs.existsSync(file) && !fs.statSync(file).isDirectory() ? file : null;
+}
+const server = http.createServer(async (req, res) => {
+  const addr = 'http://127.0.0.1:' + server.address().port;
+  const url = new URL(req.url, addr);
+  const file = assetPath(url);
+  if (!file) {
     res.writeHead(404);
     res.end('not found');
     return;
   }
-  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  if (url.pathname.startsWith('/audio/')) {
+    try {
+      const audio = await worker.fetch(new Request(url, {headers:req.headers, method:req.method}), {
+        ASSETS: { async fetch(input) {
+          const data = await fs.promises.readFile(file);
+          return new Response(input.method === 'HEAD' ? null : data, {headers:{
+            'Content-Type':'audio/mpeg', 'Content-Length':String(data.length),
+          }});
+        }},
+      });
+      const body = Buffer.from(await audio.arrayBuffer());
+      res.writeHead(audio.status, Object.fromEntries(audio.headers));
+      res.end(body);
+    } catch (error) {
+      res.writeHead(500);
+      res.end(String(error));
+    }
+  } else {
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -54,9 +82,20 @@ async function hold(page, ms) {
 async function targetMs(page) {
   return page.evaluate(async () => {
     const s = window.__shoot.app.shooter;
-    const { CHARGE_SCALE, AIM_SEC } = await import('/js/control.js');
-    return (AIM_SEC + s.fill * CHARGE_SCALE * Math.pow(s.target, 1 / 1.25)) * 1000;
+    const { CHARGE_SCALE } = await import('/js/control.js');
+    return s.fill * CHARGE_SCALE * Math.pow(s.target, 1 / 1.25) * 1000;
   });
+}
+
+async function assertStartVisible(page, selector, listSelector = null) {
+  // Read before click() can scroll the off-screen control into view.
+  assert.ok(await page.locator(selector).evaluate((el, list) => {
+    const r = el.getBoundingClientRect();
+    const screen = el.closest('.screen');
+    const below = list ? document.querySelector(list).getBoundingClientRect().top : innerHeight;
+    return screen.scrollTop === 0 && r.top >= 0 && r.left >= innerWidth / 2
+      && r.bottom <= below && r.right <= innerWidth && r.height >= 44;
+  }, listSelector), selector + ' must be visible at the top right');
 }
 
 async function run(viewport, label) {
@@ -88,7 +127,9 @@ async function run(viewport, label) {
       return orig.call(this);
     };
   });
-  await page.goto(base);
+  // Software GPU on hosted CI: keep the CSS viewport unchanged while
+  // lowering the drawing buffer, so physics/audio checks exercise gameplay.
+  await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.screenshot({ path: path.join(out, `${label}-1-home.png`) });
 
@@ -105,37 +146,45 @@ async function run(viewport, label) {
   await page.screenshot({ path: path.join(out, `${label}-2-select.png`) });
   await page.locator('.shooter-card').first().click();
   await page.waitForSelector('#money.show');
+  await assertStartVisible(page, '[data-action="money-go"]', '#moneyPlayer');
   await page.screenshot({ path: path.join(out, `${label}-3-money.png`) });
   await page.click('[data-action="money-go"]');
   await page.waitForSelector('#board.show');
+  await assertStartVisible(page, '#boardStart', '#boardList');
   await page.screenshot({ path: path.join(out, `${label}-4-board.png`) });
-  await page.click('[data-action="board-next"]');
+  await page.click('#boardStart');
   await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.started, null, { timeout: 10000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(out, `${label}-5-play.png`) });
 
   // Dispatch a full pointer sequence in one browser task: software WebGL on
-  // a busy runner can otherwise auto-release before the next CDP message.
+  // a busy runner can otherwise time out before the next CDP message.
   if (viewport.hasTouch) {
     const sequence = await page.evaluate(() => {
       const g = window.__shoot.app.game;
       const touch = document.getElementById('touch');
-      const mark = document.getElementById('aimMeter');
+      const mark = document.getElementById('reticle');
       const send = (type, props) => touch.dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, button: 0, pointerType: 'touch', ...props,
       }));
-      send('pointerdown', {pointerId: 1, clientX: 150, isPrimary: true});
+      const finger = {pointerId: 1, clientX: 150, clientY: 330, isPrimary: true};
+      send('pointerdown', finger);
       const started = g.holding;
-      const aimFirst = mark.dataset.phase === 'aim' && document.getElementById('meterFill').style.transform === 'scaleY(0)';
-      const before = mark.style.getPropertyValue('--aim-pos');
-      send('pointerup', {pointerId: 2, clientX: 150, isPrimary: false});
+      const charging = document.getElementById('meter').dataset.phase === 'rise';
+      const reticleShown = mark.classList.contains('show');
+      const first = g.biasSample;
+      const origin = [g.aimX, g.aimY];
+      g.holdStart -= g.motion.plan.peak + 0.01;
+      send('pointerup', {...finger, pointerId: 2, isPrimary: false});
       const ignoredSecondFinger = g.holding;
-      send('pointermove', {pointerId: 1, clientX: 102, isPrimary: true});
-      const moved = mark.style.getPropertyValue('--aim-pos') !== before;
-      send('pointercancel', {pointerId: 1, isPrimary: true});
-      return {started, aimFirst, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
+      send('pointermove', {...finger, clientX: 120, clientY: 350});
+      const bothAxes = g.aimX < origin[0] && g.aimY < origin[1];
+      send('pointercancel', finger);
+      return {started, charging, reticleShown, ignoredSecondFinger, bothAxes,
+        preservedBias: g.biasSample === first, attempts: g.round.attempts, holding: g.holding};
     });
-    assert.deepEqual(sequence, {started: true, aimFirst: true, ignoredSecondFinger: true, moved: true, attempts: 0, holding: false});
+    assert.deepEqual(sequence, {started: true, charging: true, reticleShown: true,
+      ignoredSecondFinger: true, bothAxes: true, preservedBias: true, attempts: 0, holding: false});
   }
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
@@ -157,7 +206,7 @@ async function run(viewport, label) {
       const g = window.__shoot.app.game;
       return g && performance.now() / 1000 >= g.readyAt;
     }, null, { timeout: 5000 });
-    await hold(page, t);
+    await hold(page, i === 0 ? 70 : t);
     if (i === 0) {
       await page.waitForTimeout(450);
       await page.screenshot({ path: path.join(out, `${label}-6-flight.png`) });
@@ -178,6 +227,44 @@ async function run(viewport, label) {
 
   assert.ok(await page.locator('#staminaBar').evaluate(el => el.value < 100));
 
+  if (viewport.hasTouch) {
+    const descending = await page.evaluate(() => {
+      const {game:g} = window.__shoot.app;
+      const touch = document.getElementById('touch');
+      const send = (type,x,y) => touch.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,cancelable:true,button:0,pointerType:'touch',pointerId:4,clientX:x,clientY:y,isPrimary:true,
+      }));
+      send('pointerdown', 150, 330);
+      const {peak,land} = g.motion.plan;
+      g.holdStart -= peak + (land - peak) * 0.08;
+      const x = 150 - g.aimX0 * g.pointerScale / 0.88;
+      const y = 330 + g.aimY0 * g.pointerScale / 0.88;
+      send('pointerup',x,y);
+      const f = g.flying.at(-1);
+      return { launched: f?.fall > 0, adjusted: Math.hypot(f.aimX,f.aimY) < 0.08,
+        attempts: g.round.attempts, hint: document.getElementById('feedback').textContent };
+    });
+    assert.deepEqual(descending, {launched:true, adjusted:true, attempts:4, hint:'下落出手'});
+    await page.waitForFunction(() => window.__shoot.app.game.readyAt <= performance.now() / 1000);
+    const timeout = await page.evaluate(() => {
+      const g = window.__shoot.app.game;
+      const touch = document.getElementById('touch');
+      const send = (type) => touch.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, button: 0, pointerType: 'touch',
+        pointerId: 5, clientX: 150, isPrimary: true,
+      }));
+      const before = g.flying.length;
+      send('pointerdown');
+      g.holdStart -= 10;
+      send('pointerup');
+      return {
+        attempts: g.round.attempts, result: g.round.results.at(-1).made,
+        noFlight: g.flying.length === before, hint: document.getElementById('feedback').textContent,
+      };
+    });
+    assert.deepEqual(timeout, {attempts: 5, result: false, noFlight: true, hint: '蓄力超时 · 下一球'});
+  }
+
   // 快进到时间结束
   await page.evaluate(() => {
     window.__shoot.app.game.round.timeLeft = 0.2;
@@ -190,7 +277,9 @@ async function run(viewport, label) {
 
   // 自由练习
   await page.evaluate(() => document.querySelector('[data-action="back-home"], [data-action="contest"]'));
-  await page.goto(base);
+  // Software GPU on hosted CI: keep the CSS viewport unchanged while
+  // lowering the drawing buffer, so physics/audio checks exercise gameplay.
+  await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.locator('#musicBtn').click(); // Test signal is independent of the BGM switch.
   await page.locator('#soundBtn').click(); // Explicit test must be able to turn the master back on.
@@ -206,6 +295,12 @@ async function run(viewport, label) {
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
   await hold(page, t2);
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.practiceShots), 1);
+  // Restart through the UI to clear the prior ball, so a real bounce cannot
+  // restart the same clip while the fixture is measuring its attack.
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pause [data-action="restart"]').click();
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.flying.length), 0);
   // Use ordinary physics, not injected sound events. With audible fixed files
   // the HTML player clock must enter the sample for each kind of contact.
   await page.evaluate(async () => {
@@ -230,10 +325,11 @@ async function run(viewport, label) {
   await page.waitForFunction(() => {
     const court=window.readCourtSoundStatus();
     return ['board','bounce','rim','swish'].every(key=>court?.[key]?.lastAudible>0);
-  },null,{timeout:12000});
+  },null,{timeout:12000}).catch(async error => {
+    const state = await page.evaluate(() => window.readCourtSoundStatus());
+    throw new Error(label + ' standalone physics sounds: ' + JSON.stringify(state), {cause:error});
+  });
   await page.waitForTimeout(2500);
-  const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
-  if (ps !== 1) throw new Error(`practice shots ${ps}`);
   assert.equal(await page.locator('#stamina').isVisible(), false);
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
@@ -245,7 +341,7 @@ async function run(viewport, label) {
 }
 
 try {
-  await run({ ...devices['iPhone 13'] }, 'phone');
+  await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
   await run({ viewport: { width: 1280, height: 760 } }, 'desktop');
 } finally {
   await browser.close();

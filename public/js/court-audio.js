@@ -7,6 +7,8 @@ const FILES = Object.freeze({
 });
 const PRIME_TIME = 0.035;
 const AUDIBLE_TIME = 0.15; // Assets have 120 ms of quiet leading PCM for trusted prewarm.
+// Cue the rim just before its attack while idle, not on the impact frame.
+const RIM_CUE = 0.105;
 const START_TIMEOUT = 1800;
 const COOLDOWN = 65;
 const PRIME_RETRY = 500;
@@ -28,14 +30,24 @@ export function createCourtAudio({
     job?.resolve({ audible: false, fallback });
   }
 
-  function progress(clip) {
+  function cueRim(clip) {
+    if (!active || !clip.primed || !clip.cue || !clip.audio.paused) return;
+    try { clip.audio.currentTime = clip.cue; } catch { /* cold start keeps its silent primer */ }
+  }
+
+  function progress(clip, finished = false) {
     const { audio, job } = clip;
-    if (!job || audio.paused || audio.seeking) return;
+    if (!job || audio.seeking || (audio.paused && !finished)) return;
+    // On a busy main thread a short cue can finish between two JS callbacks.
+    // A real ended playback past the lead-in is not a failed start. However,
+    // ending a silent primer is never proof of a requested audible impact.
+    if (finished && job.prime) return;
     const elapsed = audio.currentTime;
     if (!Number.isFinite(elapsed) || elapsed < (job.prime ? PRIME_TIME : AUDIBLE_TIME)) return;
     clip.primed = true;
     if (job.prime) {
       cancel(clip, 'ready');
+      cueRim(clip);
       return;
     }
     if (clip.state !== 'playing') {
@@ -53,7 +65,7 @@ export function createCourtAudio({
     for (const [key, file] of Object.entries(FILES)) {
       try {
         const audio = makeAudio();
-        const clip = { audio, primed: false, state: 'idle', lastAudible: null, lastRequest: -Infinity, lastPrime: -Infinity, job: null };
+        const clip = { audio, cue: key === 'rim' ? RIM_CUE : 0, primed: false, state: 'idle', lastAudible: null, lastRequest: -Infinity, lastPrime: -Infinity, job: null };
         clips.set(key, clip);
         audio.preload = 'auto';
         audio.playsInline = true;
@@ -64,11 +76,15 @@ export function createCourtAudio({
           audio.addEventListener(event, () => progress(clip));
         }
         audio.addEventListener('ended', () => {
-          progress(clip);
+          // A newer request may have already rewound this same element.
+          if (!audio.ended) return;
+          progress(clip, true);
           cancel(clip);
+          cueRim(clip);
         });
         audio.addEventListener('pause', () => {
           if (!clip.job || !audio.paused) return;
+          if (audio.ended) { progress(clip, true); return; }
           const mayFallback = clip.state !== 'playing' && !clip.job.prime;
           cancel(clip, 'paused', mayFallback);
         });
@@ -97,7 +113,12 @@ export function createCourtAudio({
     const result = new Promise((resolve) => { job.resolve = resolve; });
     clip.job = job;
     clip.state = prime ? 'warming' : 'loading';
-    try { audio.currentTime = 0; } catch { /* unopened media begins at zero */ }
+    const start = !prime && clip.primed && audio.readyState >= 2 ? clip.cue : 0;
+    // No synchronous seek on the usual warm rim impact. If a browser
+    // discarded the buffered data, retain the established cold path.
+    if (Math.abs(audio.currentTime - start) > 0.004) {
+      try { audio.currentTime = start; } catch { /* unopened media begins at zero */ }
+    }
     const fail = (state) => {
       if (clip.job !== job) {
         if (!clip.job && !active) audio.pause();
@@ -119,7 +140,7 @@ export function createCourtAudio({
     const deadline = Date.now() + START_TIMEOUT;
     function tick() {
       if (clip.job !== job) return;
-      progress(clip);
+      progress(clip, audio.ended === true);
       if (clip.job !== job || clip.state === 'playing') return;
       if (Date.now() >= deadline) fail('failed');
       else job.timer = setTimeout(tick, 15);
