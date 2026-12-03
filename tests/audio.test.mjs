@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const source = await readFile(new URL('../public/js/audio.js', import.meta.url), 'utf8');
+const source = (await readFile(new URL('../public/js/audio.js', import.meta.url), 'utf8'))
+  .replace("'./media-audio.js'", JSON.stringify(new URL('../public/js/media-audio.js', import.meta.url).href));
 let loadCount = 0;
 
 async function fixture({ rejectReverb = false } = {}) {

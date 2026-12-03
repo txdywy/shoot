@@ -510,6 +510,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-stamina[hidden] { display: none; }
 .stamina-label { display: flex; gap: 4px; justify-content: space-between; color: #ecf1ff; font: 750 10px var(--font); white-space: nowrap; }
 .stamina-label b { color: #95f3da; font-variant-numeric: tabular-nums; }
+.hud-stamina[data-strained=true] .stamina-label b { color: #ffdb85; }
 .hud-stamina[data-tired=true] .stamina-label b { color: #ffc77a; }
 .hud-stamina progress {
   appearance: none; -webkit-appearance: none; display: block;
@@ -539,9 +540,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   color: #eef4ff; text-align: center; font: 650 10px var(--font); letter-spacing: 1px;
 }
 .aim-meter.show { display: block; }
+.aim-meter::after { content: attr(data-correction); display: block; margin-top: 7px; color: #ffe0a1; letter-spacing: 0; }
+.aim-meter[data-centered=true]::after { color: #a3fad9; }
 .aim-track { position: relative; height: 4px; border-radius: 9px; margin-top: 8px; background: #4b5b76; }
-.aim-track i { position: absolute; left: 50%; width: 18px; height: 8px; top: -2px; margin-left: -9px; background: #589680; border-radius: 4px; }
-.aim-track b { position: absolute; top: -3px; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffcf69; box-shadow: 0 0 0 1px #0a1725; }
+.aim-track i { position: absolute; left: 50%; width: 12.72%; height: 8px; top: -2px; margin-left: -6.36%; background: #589680; border-radius: 4px; }
+.aim-track b { position: absolute; top: -3px; left: var(--aim-pos, 50%); width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffcf69; box-shadow: 0 0 0 1px #0a1725; }
 .aim-meter[data-centered=true] .aim-track b { background: #a3fad9; }
 @media (max-width: 370px) {
   .hud-top { left: 8px; right: 8px; gap: 5px; }
@@ -556,7 +559,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   .hud-jersey canvas { width: 62px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hud-portrait svg, .hud-time.low .value, .hud-streak.show { animation: none !important; }
+  .hud-portrait svg, .hud-time.low .value, .hud-streak.show, .hint-bar { animation: none !important; }
 }
 
 .audio-note { margin: 9px 0 0; font-size: 11px; color: var(--muted); }

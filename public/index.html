@@ -10,14 +10,16 @@
   <meta name="description" content="SHOOT 三分大赛：选一位 NBA 传奇射手，按全明星三分大赛规则，在浏览器里投 70 秒三分。" />
   <title>SHOOT 三分大赛</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=2" />
+  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/audio-check.css?v=1" />
+  <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
 <body>
   <canvas id="gl"></canvas>
 
   <!-- 加载 -->
   <div id="loading" class="screen show">
-    <div class="loading-ball"></div>
+    <div class="loading-ball-stage" aria-hidden="true"><img class="loading-ball-photo" src="/loader-ball.webp" width="82" height="82" alt="" decoding="async" fetchpriority="high"></div>
     <div class="loading-text">球馆准备中…</div>
   </div>
 
@@ -42,7 +44,11 @@
         <button class="chip" id="musicBtn">音乐 开</button>
         <button class="chip" id="rulesBtn">规则</button>
       </div>
-      <p class="audio-note">轻点页面后播放音乐与音效</p>
+      <div class="audio-tools">
+        <button class="chip" id="audioTestBtn" type="button">开启 / 试音</button>
+        <a class="audio-help" href="/audio-check/">声音自检</a>
+      </div>
+      <output class="audio-status" id="audioStatus" aria-live="polite"></output>
     </div>
   </section>
 
@@ -147,6 +153,8 @@
         <button class="btn primary" data-action="resume">继续</button>
         <button class="btn" data-action="restart">重新开始</button>
         <button class="btn ghost" data-action="quit">回到首页</button>
+        <button class="chip" id="pauseAudioTestBtn" type="button">开启 / 试音</button>
+        <output class="audio-status" id="pauseAudioStatus" aria-live="polite"></output>
       </div>
     </div>
   </section>
@@ -167,6 +175,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=2"></script>
+  <script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

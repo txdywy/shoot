@@ -1,0 +1,12 @@
+.audio-check-page { margin:0; min-height:100vh; color:#ecf6ff; background:#071121; font:16px/1.65 system-ui,sans-serif; }
+.audio-check-page main { width:min(100% - 36px,34rem); margin:auto; padding:2.2rem 0 max(2rem, env(safe-area-inset-bottom)); }
+.audio-check-page h1 { line-height:1.2; font-size:clamp(1.7rem,8vw,2.65rem); margin:.22em 0 .45em; }
+.audio-check-page h2 { margin:1.35rem 0 .3rem; font-size:1.14rem; }
+.audio-check-page p,.audio-check-page li { color:#c5d7e8; }
+.audio-check-page .audio-kicker,.audio-check-page a { color:#9aeac9; font-weight:700; }
+.audio-check-page audio { width:100%; max-width:26rem; }
+.audio-check-page li + li { margin-top:.35rem; }
+.audio-check-page ul { padding-inline-start:1.4em; }
+.audio-tools { gap:8px; margin:10px 0 0; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; }
+.audio-tools .audio-help { color:#b7cfe2; font-size:12px; text-underline-offset:3px; min-height:40px; display:inline-flex; align-items:center; }
+.audio-status { display:block; min-height:1.45em; margin:6px auto 0; color:#9ebad4; font-size:12px; }

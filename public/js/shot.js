@@ -219,6 +219,16 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
   return { x: dx * vh, y: v * Math.sin(th), z: dz * vh };
 }
 
+// Camera-relative aim: positive is right on screen, across every rack.
+export function launchAimedShot(from, arcDeg, errors, lateral = 0) {
+  // Yaw accounts for the small initial aim error; vertical-axis spin bends the
+  // flight further in the same direction via the existing Magnus force.
+  const velocity = launchVelocity(from, arcDeg, { ...errors, side: errors.side - 1.65 * lateral });
+  const spin = backspinFor(velocity);
+  if (lateral) spin.y = -1.70 * lateral;
+  return { velocity, spin };
+}
+
 // ---------- 飞行模拟 ----------
 export function createBall(pos, vel, spin = backspinFor(vel)) {
   return {

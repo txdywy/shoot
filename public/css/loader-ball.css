@@ -1,0 +1,50 @@
+/* Product lighting is baked into the transparent WebP; move only its silhouette. */
+.loading-ball-stage {
+  --loader-ball-size: clamp(68px, 21vw, 84px);
+  position: relative;
+  display: grid;
+  place-items: start center;
+  inline-size: 108px;
+  block-size: calc(var(--loader-ball-size) + 23px);
+  flex: 0 0 auto;
+}
+
+.loading-ball-stage::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 14%;
+  inline-size: 72%;
+  block-size: 15px;
+  background: radial-gradient(ellipse, #0b0502d9 0%, #1608028c 42%, transparent 72%);
+  opacity: .62;
+}
+
+.loading-ball-photo {
+  position: relative;
+  display: block;
+  inline-size: var(--loader-ball-size);
+  block-size: var(--loader-ball-size);
+  margin-block-start: 9px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* In a bounce, the ball accelerates toward contact and slows near the apex. */
+@media (prefers-reduced-motion: no-preference) {
+  #loading.show .loading-ball-photo { animation: loader-ball-bounce 1.14s infinite; }
+  #loading.show .loading-ball-stage::before { animation: loader-ball-shadow 1.14s infinite; }
+}
+
+@keyframes loader-ball-bounce {
+  0%, 100% { transform: translateY(-10px) rotate(-13deg); animation-timing-function: cubic-bezier(.55,.05,.78,.62); }
+  45% { transform: translateY(11px) rotate(15deg); animation-timing-function: ease-out; }
+  51% { transform: translateY(12px) rotate(18deg) scale(1.035,.965); animation-timing-function: ease-in; }
+  57% { transform: translateY(9px) rotate(14deg); animation-timing-function: cubic-bezier(.18,.62,.35,1); }
+}
+
+@keyframes loader-ball-shadow {
+  0%, 100% { transform: scaleX(1.12); opacity: .4; }
+  48%, 52% { transform: scaleX(.76); opacity: .87; }
+}

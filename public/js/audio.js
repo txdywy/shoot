@@ -1,3 +1,5 @@
+import { createMediaAudio, prefersMediaAudio } from './media-audio.js';
+
 // 全部用 WebAudio 现场合成，不需要音频文件，也没有用任何版权音乐。
 // 三条总线：音效、观众、音乐；音效和观众再送一点到混响（大场馆的回声）。
 // 背景音乐是一段原创的 92 BPM 嘻哈律动（鼓、贝斯、电钢琴和弦），菜单里大声一点，比赛时压低。
@@ -14,17 +16,43 @@ let noiseBuf = null;
 let pinkBuf = null;
 let primed = null;
 let resumeAttempt = null;
+let engine = prefersMediaAudio() || !(window.AudioContext || window.webkitAudioContext) ? 'media' : 'webaudio';
+let media = null;
+
+function nativeAudio() {
+  if (!media) {
+    media = createMediaAudio();
+    media.setSound(enabled);
+    media.setMusic(musicOn);
+    media.setMode(mode);
+  }
+  return media;
+}
+
+function switchToMedia() {
+  engine = 'media';
+  stopMusic();
+  const old = ctx;
+  ctx = null;
+  master = null;
+  if (old) {
+    try { Promise.resolve(old.close()).catch(() => {}); } catch { /* already closed */ }
+  }
+  return nativeAudio();
+}
 
 const LEVEL = { menu: { music: 0.55, crowd: 0.35 }, play: { music: 0.2, crowd: 1 } };
 
 export function setSound(on) {
   enabled = on;
+  if (engine === 'media') { nativeAudio().setSound(on); return; }
   if (master) master.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.05);
   syncMusic();
 }
 
 export function setMusic(on) {
   musicOn = on;
+  if (engine === 'media') { nativeAudio().setMusic(on); return; }
   syncMusic();
 }
 
@@ -32,6 +60,7 @@ export function setMusic(on) {
 export function setMusicMode(m) {
   if (m === mode) return;
   mode = m;
+  if (engine === 'media') { nativeAudio().setMode(m); return; }
   if (!ctx) return;
   const lv = LEVEL[mode] || LEVEL.menu;
   musicBus.gain.setTargetAtTime(enabled && musicOn ? lv.music : 0, ctx.currentTime, 0.6);
@@ -139,20 +168,13 @@ function resumeAudio(audio, fromGesture) {
 
 export function unlockAudio() {
   if (document.hidden || !enabled) return;
+  if (engine === 'media') return nativeAudio().unlock();
   if (ctx?.state === 'closed') ctx = null;
   if (!ctx) {
     try {
-      if (!build()) return;
+      if (!build()) return switchToMedia().unlock();
     } catch {
-      const failed = ctx;
-      ctx = null;
-      stopMusic();
-      try {
-        Promise.resolve(failed?.close()).catch(() => {});
-      } catch {
-        // 已经关闭时无需再处理。
-      }
-      return;
+      return switchToMedia().unlock();
     }
   }
   const audio = ctx;
@@ -177,6 +199,7 @@ export function unlockAudio() {
 
 // 切到后台停止音乐时钟；回到前台尝试恢复，失败时等待下一次手势。
 document.addEventListener('visibilitychange', () => {
+  if (engine === 'media') { media?.visibilityChanged(); return; }
   const audio = ctx;
   if (!audio || audio.state === 'closed') return;
   if (document.hidden) {
@@ -191,6 +214,27 @@ document.addEventListener('visibilitychange', () => {
     syncMusic();
   }
 });
+
+export function getAudioStatus() {
+  if (engine === 'media') return nativeAudio().status();
+  const fx = !enabled ? 'disabled' : ready() ? 'ready' : ctx ? 'paused' : 'idle';
+  const music = !enabled || !musicOn ? 'disabled' : schedTimer !== null ? 'playing' : fx;
+  return { engine, state: music === 'playing' ? music : fx, music, effects: fx };
+}
+
+export function testSound({ forceMedia = false } = {}) {
+  if (!enabled || document.hidden) return Promise.resolve(false);
+  if (forceMedia && engine !== 'media') switchToMedia();
+  if (engine === 'media') return nativeAudio().unlock(true);
+  const recovery = unlockAudio();
+  if (engine === 'media') return nativeAudio().unlock(true);
+  return Promise.resolve(recovery).then(() => {
+    if (!ready()) return false;
+    tone(ctx.currentTime, 660, 0.13, { type: 'triangle', peak: 0.3 });
+    tone(ctx.currentTime + 0.14, 880, 0.24, { type: 'triangle', peak: 0.3 });
+    return true;
+  }).catch(() => false);
+}
 
 function ready() {
   return ctx && enabled && !document.hidden && ctx.state === 'running';
@@ -426,7 +470,7 @@ function syncMusic() {
 }
 
 // ---------- 音效 ----------
-export const sfx = {
+const synthSfx = {
   // 蓄力：球鞋在地板上轻轻一蹭
   gather() {
     if (!ready()) return;
@@ -535,6 +579,10 @@ export const sfx = {
   },
 };
 
+export const sfx = Object.fromEntries(Object.entries(synthSfx).map(([key, fn]) => [key, (...args) => (
+  engine === 'media' ? nativeAudio().play(key) : fn(...args)
+)]));
+
 export function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
@@ -542,4 +590,5 @@ export function vibrate(ms) {
     /* 不支持就算了 */
   }
 }
+
 
