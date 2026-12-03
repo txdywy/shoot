@@ -134,13 +134,13 @@ test('rim, board, then net each play their attack in media time without a pause 
   progress(fx, 2.72);
   assert.equal(fx.requests.length, 2, 'current impact has not played its full attack');
   progress(fx, 2.74);
-  assert.equal(fx.requests[2].at, 3.5);
+  assert.equal(fx.currentTime, 3.5);
   assert.equal(fx.paused, false, 'continuation seeks the same unlocked element');
-  fx.requests[2].allow();
+  assert.equal(fx.requests.length, 2, 'do not call play() again on WebKit while it is already running');
   assert.equal(await board, true);
   progress(fx, 3.64);
-  assert.equal(fx.requests[3].at, 4.75);
-  fx.requests[3].allow();
+  assert.equal(fx.currentTime, 4.75);
+  assert.equal(fx.requests.length, 2);
   assert.equal(await net, true);
   progress(fx, 5.28);
   assert.ok(fx.paused);
@@ -153,9 +153,9 @@ test('critical attacks preempt crowd audio, and hiding or muting clears queued i
   fx.requests[1].allow();
   await cheer;
   const board = f.audio.play('board');
-  assert.equal(fx.requests[2].at, 3.5);
+  assert.equal(fx.currentTime, 3.5);
   const queued = f.audio.play('rim');
-  fx.requests[2].allow();
+  assert.equal(fx.requests.length, 2);
   await board;
   f.page.hidden = true;
   f.audio.visibilityChanged();
@@ -165,7 +165,7 @@ test('critical attacks preempt crowd audio, and hiding or muting clears queued i
   f.audio.visibilityChanged();
   const net = f.audio.play('swish');
   const next = f.audio.play('rim');
-  fx.requests[3].allow();
+  fx.requests[2].allow();
   await net;
   f.audio.setSound(false);
   assert.equal(await next, false);

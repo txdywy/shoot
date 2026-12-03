@@ -214,9 +214,12 @@ export function createMediaAudio({
         }, { once: true });
       }
     }
+    // WebKit can leave a redundant play() pending after a seek on an
+    // already-playing element. Leave it playing and advance on media time.
+    const continuing = !sprite.paused && !sprite.ended;
     seek();
     try {
-      return Promise.resolve(sprite.play()).then(() => {
+      return (continuing ? READY : Promise.resolve(sprite.play())).then(() => {
         if (seq !== cueSequence) {
           if (!enabled || page?.hidden) sprite.pause();
           return false;
