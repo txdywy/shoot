@@ -1,6 +1,7 @@
 // 浏览器冒烟测试：起一个静态服务器，用无头 Chromium 模拟手机打开游戏，
 // 走一遍 选人 → 花球架 → 上场 → 投篮 → 一轮结束 → 榜单，以及自由练习。
 // 有任何页面报错就失败。截图存到 tests/smoke/out/。
+import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,6 +62,17 @@ async function run(viewport, label) {
   const ctx = await browser.newContext(viewport);
   const page = await ctx.newPage();
   watch(page, label);
+  await page.addInitScript(() => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    window.audioCheck = { scheduled: 0, running: false };
+    if (!Audio) return;
+    const orig = Audio.prototype.createOscillator;
+    Audio.prototype.createOscillator = function () {
+      if (this.state === 'running') window.audioCheck.running = true;
+      window.audioCheck.scheduled++;
+      return orig.call(this);
+    };
+  });
   await page.goto(base);
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.screenshot({ path: path.join(out, `${label}-1-home.png`) });
@@ -68,6 +80,7 @@ async function run(viewport, label) {
   // 三分大赛
   await page.click('[data-action="contest"]');
   await page.waitForSelector('#select.show');
+  await page.waitForFunction(() => window.audioCheck.running && window.audioCheck.scheduled >= 4, null, {timeout: 10000});
   await page.screenshot({ path: path.join(out, `${label}-2-select.png`) });
   await page.locator('.shooter-card').first().click();
   await page.waitForSelector('#money.show');
@@ -80,6 +93,41 @@ async function run(viewport, label) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(out, `${label}-5-play.png`) });
 
+  // Dispatch a full pointer sequence in one browser task: software WebGL on
+  // a busy runner can otherwise auto-release before the next CDP message.
+  if (viewport.hasTouch) {
+    const sequence = await page.evaluate(() => {
+      const g = window.__shoot.app.game;
+      const touch = document.getElementById('touch');
+      const mark = document.getElementById('aimMark');
+      const send = (type, props) => touch.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, button: 0, pointerType: 'touch', ...props,
+      }));
+      send('pointerdown', {pointerId: 1, clientX: 150, isPrimary: true});
+      const started = g.holding;
+      const before = mark.style.transform;
+      send('pointerup', {pointerId: 2, clientX: 150, isPrimary: false});
+      const ignoredSecondFinger = g.holding;
+      send('pointermove', {pointerId: 1, clientX: 102, isPrimary: true});
+      const moved = mark.style.transform !== before;
+      send('pointercancel', {pointerId: 1, isPrimary: true});
+      return {started, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
+    });
+    assert.deepEqual(sequence, {started: true, ignoredSecondFinger: true, moved: true, attempts: 0, holding: false});
+  }
+  await page.locator('#pauseBtn').click();
+  await page.waitForSelector('#pause.show');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#pause:not(.show)', {state:'hidden'});
+  const before = await page.evaluate(() => {
+    const remaining = window.__shoot.app.game.round.timeLeft;
+    const until = performance.now() + 350;
+    while (performance.now() < until) { /* simulate a long frame */ }
+    return remaining;
+  });
+  await page.waitForFunction(t => window.__shoot.app.game.round.timeLeft < t - 0.28, before, {timeout: 4000});
+  const portrait = await page.locator('#hudPortrait svg').boundingBox();
+  assert.ok(portrait && portrait.width >= 40 && portrait.height >= 40);
   // 投 3 个球
   const t = await targetMs(page);
   for (let i = 0; i < 3; i += 1) {
@@ -93,7 +141,7 @@ async function run(viewport, label) {
       await page.screenshot({ path: path.join(out, `${label}-6-flight.png`) });
     }
   }
-  // 等 3 个球都落定。CI 上用软件渲染，帧率低，游戏时间走得比真实时间慢，所以按状态等，不按固定时长等。
+  // 等 3 个球都落定。CI 使用软件渲染，按物理状态等，不按固定时长等。
   await page.waitForFunction(() => {
     const r = window.__shoot.app.game.round;
     return r.attempts >= 3 && r.results.filter((x) => x.made !== null).length >= 3;
@@ -106,13 +154,15 @@ async function run(viewport, label) {
   if (st.attempts !== 3) throw new Error(`expected 3 attempts, got ${st.attempts}`);
   if (st.resolved !== 3) throw new Error(`expected 3 resolved shots, got ${st.resolved}`);
 
+  assert.ok(await page.locator('#staminaBar').evaluate(el => el.value < 100));
+
   // 快进到时间结束
   await page.evaluate(() => {
     window.__shoot.app.game.round.timeLeft = 0.2;
   });
   await page.waitForSelector('#roundEnd.show', { timeout: 8000 });
   await page.screenshot({ path: path.join(out, `${label}-7-end.png`) });
-  await page.click('[data-action="end-next"]');
+  await page.keyboard.press('Enter');
   await page.waitForSelector('#board.show');
   await page.screenshot({ path: path.join(out, `${label}-8-r1.png`) });
 
@@ -129,6 +179,7 @@ async function run(viewport, label) {
   await page.waitForTimeout(2500);
   const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
   if (ps !== 1) throw new Error(`practice shots ${ps}`);
+  assert.equal(await page.locator('#stamina').isVisible(), false);
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });

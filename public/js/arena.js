@@ -4,6 +4,35 @@
 // 远处的上层看台只是一张画满彩点的贴图；滚动广告只改贴图偏移，不重画。
 import * as THREE from '../vendor/three.module.min.js';
 
+// Three submits each BoxGeometry face separately for material arrays, even
+// when most faces share a material. Reorder only the indices so each material
+// submits once. Face normals, UVs, and winding are unchanged.
+export function boxByMaterial(w, h, d, faces) {
+  const geometry = new THREE.BoxGeometry(w, h, d);
+  const source = geometry.index.array;
+  const combined = new source.constructor(source.length);
+  const buckets = new Map();
+  for (const group of geometry.groups) {
+    const material = faces[group.materialIndex];
+    if (!buckets.has(material)) buckets.set(material, []);
+    buckets.get(material).push(group);
+  }
+  geometry.clearGroups();
+  let offset = 0;
+  const materials = [];
+  for (const [material, groups] of buckets) {
+    const start = offset;
+    for (const group of groups) {
+      combined.set(source.subarray(group.start, group.start + group.count), offset);
+      offset += group.count;
+    }
+    geometry.addGroup(start, offset - start, materials.length);
+    materials.push(material);
+  }
+  geometry.setIndex(new THREE.BufferAttribute(combined, 1));
+  return new THREE.Mesh(geometry, materials);
+}
+
 export function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -383,27 +412,47 @@ export function buildArena(scene, renderer) {
     out.setAttribute('aHead', new THREE.BufferAttribute(isHead, 1));
     return out;
   })();
-  const skinAttr = new THREE.InstancedBufferAttribute(new Float32Array(fans.length * 3), 3);
-  fanGeo.setAttribute('aSkin', skinAttr);
-  // 看台比球场暗：观众材质整体压暗
-  const bodies = new THREE.InstancedMesh(fanGeo, crowdMaterial(0x9a9a9a, uniforms, true), fans.length);
+  // Tile by world-space X/Z so the renderer skips off-camera stands. Keep
+  // the original fan order for RNG (colors, scale and flashes stay identical).
+  const tileKey = (s) => `${Math.floor(s[0] / 7)}:${Math.floor(s[2] / 7)}`;
+  const tiles = new Map();
+  for (const seat of fans) {
+    const key = tileKey(seat);
+    tiles.set(key, (tiles.get(key) || 0) + 1);
+  }
+  const fanMat = crowdMaterial(0x9a9a9a, uniforms, true);
+  for (const [key, count] of tiles) {
+    // Static vertex attributes are shared. Skin colors and matrices are per tile.
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(fanGeo.attributes)) geometry.setAttribute(name, attribute);
+    const skins = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    geometry.setAttribute('aSkin', skins);
+    tiles.set(key, {mesh: new THREE.InstancedMesh(geometry, fanMat, count), skins, next: 0});
+  }
   const shirt = ['#c8102e', '#f4f4f4', '#1d428a', '#fdb927', '#552583', '#007a33', '#ce1141', '#0e2240', '#f58426', '#00788c', '#222222', '#98002e', '#5a2d81', '#e56020'];
   const skin = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#a0673c'];
   const col = new THREE.Color();
-  fans.forEach((s, i) => {
+  fans.forEach((s) => {
+    const tile = tiles.get(tileKey(s));
+    const i = tile.next++;
     const sc = 0.88 + r() * 0.24;
     tmpQ.setFromAxisAngle(up, s[3] ? (-s[3] * Math.PI) / 2 : 0);
     tmpM.compose(tmpV.set(s[0] + (r() - 0.5) * 0.05, s[1] + 0.2, s[2]), tmpQ, tmpS.set(sc, sc, sc));
-    bodies.setMatrixAt(i, tmpM);
+    tile.mesh.setMatrixAt(i, tmpM);
     // 越往后越暗
     const dim = Math.max(0.35, 1 - Math.max(0, -s[2] - 7) * 0.035 - Math.max(0, Math.abs(s[0]) - 11) * 0.035);
     col.set(shirt[Math.floor(r() * shirt.length)]).multiplyScalar((0.45 + r() * 0.3) * dim);
-    bodies.setColorAt(i, col);
+    tile.mesh.setColorAt(i, col);
     // 肤色是线性空间的值，直接写进实例属性
     col.set(skin[Math.floor(r() * skin.length)]).multiplyScalar((0.55 + r() * 0.25) * dim);
-    skinAttr.setXYZ(i, col.r, col.g, col.b);
+    tile.skins.setXYZ(i, col.r, col.g, col.b);
   });
-  scene.add(bodies);
+  for (const {mesh} of tiles.values()) {
+    mesh.computeBoundingSphere();
+    // The vertex shader can raise a fan above its rest pose (~0.23 m).
+    mesh.boundingSphere.radius += 0.25;
+    scene.add(mesh);
+  }
 
   // ---- 下层看台顶上的 LED 环形广告带 ----
   const ribbonTex = ledStrip([0, 5, 1, 3, 5, 2, 4, 5, 6], 512, 64);
@@ -510,7 +559,7 @@ export function buildArena(scene, renderer) {
   courtTex.repeat.set(2.4, 1);
   const ledFront = new THREE.MeshBasicMaterial({ map: courtTex });
   const ledBody = new THREE.MeshLambertMaterial({ color: 0x0a0c12 });
-  const baseLed = new THREE.Mesh(new THREE.BoxGeometry(21, 0.9, 0.3), [ledBody, ledBody, ledBody, ledBody, ledFront, ledBody]);
+  const baseLed = boxByMaterial(21, 0.9, 0.3, [ledBody, ledBody, ledBody, ledBody, ledFront, ledBody]);
   baseLed.position.set(0, 0.45, -6.15);
   scene.add(baseLed);
   // 两侧边线外的场边广告板
@@ -518,15 +567,14 @@ export function buildArena(scene, renderer) {
   sideTex.repeat.set(1.8, 1);
   const sideFront = new THREE.MeshBasicMaterial({ map: sideTex });
   [-1, 1].forEach((side) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(17, 0.8, 0.25), [ledBody, ledBody, ledBody, ledBody, sideFront, ledBody]);
+    const m = boxByMaterial(17, 0.8, 0.25, [ledBody, ledBody, ledBody, ledBody, sideFront, ledBody]);
     m.position.set(side * 9.7, 0.4, 5.5);
     m.rotation.y = (-side * Math.PI) / 2;
     scene.add(m);
   });
 
   // ---- 记分台（左侧边线外） ----
-  const table = new THREE.Mesh(
-    new THREE.BoxGeometry(6, 0.8, 0.7),
+  const table = boxByMaterial(6, 0.8, 0.7,
     [ledBody, ledBody, new THREE.MeshLambertMaterial({ color: 0x1a1f2b }), ledBody, sideFront, ledBody],
   );
   table.position.set(-8.95, 0.4, 12.2);

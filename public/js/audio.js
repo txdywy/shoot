@@ -12,6 +12,8 @@ let musicOn = true;
 let mode = 'menu';
 let noiseBuf = null;
 let pinkBuf = null;
+let primed = null;
+let resumeAttempt = null;
 
 const LEVEL = { menu: { music: 0.55, crowd: 0.35 }, play: { music: 0.2, crowd: 1 } };
 
@@ -32,7 +34,7 @@ export function setMusicMode(m) {
   mode = m;
   if (!ctx) return;
   const lv = LEVEL[mode] || LEVEL.menu;
-  musicBus.gain.setTargetAtTime(musicOn ? lv.music : 0, ctx.currentTime, 0.6);
+  musicBus.gain.setTargetAtTime(enabled && musicOn ? lv.music : 0, ctx.currentTime, 0.6);
   crowdBus.gain.setTargetAtTime(lv.crowd, ctx.currentTime, 0.8);
 }
 
@@ -74,11 +76,16 @@ function build() {
   musicBus.gain.value = musicOn ? lv.music : 0;
   [sfxBus, crowdBus, musicBus].forEach((b) => b.connect(master));
 
-  const verb = ctx.createConvolver();
-  verb.buffer = makeImpulse(2.4, 3);
-  verbSend = ctx.createGain();
-  verbSend.gain.value = 0.5;
-  verbSend.connect(verb).connect(master);
+  // 混响是增强效果，不应让不支持它的浏览器完全静音。
+  try {
+    const verb = ctx.createConvolver();
+    verb.buffer = makeImpulse(2.4, 3);
+    verbSend = ctx.createGain();
+    verbSend.gain.value = 0.5;
+    verbSend.connect(verb).connect(master);
+  } catch {
+    verbSend = null;
+  }
 
   // 白噪声和粉红噪声（观众声更自然）
   const n = ctx.sampleRate * 2;
@@ -97,36 +104,96 @@ function build() {
     b2 = 0.57 * b2 + x * 1.0526913;
     p[i] = (b0 + b1 + b2 + x * 0.1848) * 0.2;
   }
-  startAmbience();
+  try {
+    startAmbience();
+  } catch {
+    // 场馆底噪出错也不影响球声和音乐。
+    crowdLevel = null;
+  }
+  const audio = ctx;
+  audio.addEventListener('statechange', () => {
+    if (ctx === audio) syncMusic();
+  });
   return true;
 }
 
-export function unlockAudio() {
+function resumeAudio(audio, fromGesture) {
+  if (audio.state === 'running' || audio.state === 'closed') return;
+  if (!fromGesture && resumeAttempt?.audio === audio) return;
+  // 在受信任的事件回调内直接调用，不能放在 Promise 或定时器后面。
+  // iOS 从后台/音频中断回来时，state 也可能是 interrupted。
   try {
-    if (!ctx && !build()) return;
-    if (ctx.state === 'suspended') ctx.resume();
-    // iOS 需要在手势里播放一次声音才会解锁
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    g.gain.value = 0.0001;
-    o.connect(g).connect(master);
-    o.start();
-    o.stop(ctx.currentTime + 0.01);
-    syncMusic();
-  } catch (e) {
-    ctx = null;
+    const attempt = { audio };
+    const pending = audio.resume();
+    resumeAttempt = attempt;
+    return Promise.resolve(pending).catch(() => {
+      // 策略暂时禁止时，下一次手势可以重试。
+    }).finally(() => {
+      if (resumeAttempt === attempt) resumeAttempt = null;
+      if (ctx === audio) syncMusic();
+    });
+  } catch {
+    // 某些实现可能同步抛出；保留上下文等下一次手势。
   }
 }
 
-// 切到后台就停掉声音，省电
+export function unlockAudio() {
+  if (document.hidden || !enabled) return;
+  if (ctx?.state === 'closed') ctx = null;
+  if (!ctx) {
+    try {
+      if (!build()) return;
+    } catch {
+      const failed = ctx;
+      ctx = null;
+      stopMusic();
+      try {
+        Promise.resolve(failed?.close()).catch(() => {});
+      } catch {
+        // 已经关闭时无需再处理。
+      }
+      return;
+    }
+  }
+  const audio = ctx;
+  const recovery = resumeAudio(audio, true);
+  if (primed !== audio || audio.state !== 'running') {
+    try {
+      // 仍处于用户手势栈，兼容需要实际播放一次的 iOS 版本。
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      g.gain.value = 0.0001;
+      o.connect(g).connect(master);
+      o.start();
+      o.stop(audio.currentTime + 0.01);
+      primed = audio;
+    } catch {
+      // 预热只是兼容回退，不能丢弃已经可用的图。
+    }
+  }
+  syncMusic();
+  return recovery;
+}
+
+// 切到后台停止音乐时钟；回到前台尝试恢复，失败时等待下一次手势。
 document.addEventListener('visibilitychange', () => {
-  if (!ctx) return;
-  if (document.hidden) ctx.suspend();
-  else ctx.resume();
+  const audio = ctx;
+  if (!audio || audio.state === 'closed') return;
+  if (document.hidden) {
+    stopMusic();
+    try {
+      Promise.resolve(audio.suspend()).catch(() => {});
+    } catch {
+      // 切后台时上下文可能已经由系统挂起。
+    }
+  } else if (enabled) {
+    resumeAudio(audio, false);
+    syncMusic();
+  }
 });
 
 function ready() {
-  return ctx && enabled && ctx.state === 'running';
+  return ctx && enabled && !document.hidden && ctx.state === 'running';
 }
 
 function env(g, t0, attack, peak, decay) {
@@ -137,7 +204,7 @@ function env(g, t0, attack, peak, decay) {
 
 function out(node, bus, verb) {
   node.connect(bus);
-  if (verb) {
+  if (verb && verbSend) {
     const s = ctx.createGain();
     s.gain.value = verb;
     node.connect(s).connect(verbSend);
@@ -319,7 +386,9 @@ function scheduleStep(t) {
 }
 
 function scheduler() {
-  if (!ctx) return;
+  if (!ready() || !musicOn) return;
+  // 后台节流/设备中断后跳过已错过的节拍，避免一次调度几十个旧音符。
+  if (nextT < ctx.currentTime - STEP) nextT = ctx.currentTime + 0.02;
   while (nextT < ctx.currentTime + 0.15) {
     scheduleStep(nextT);
     nextT += STEP;
@@ -331,18 +400,28 @@ function scheduler() {
   }
 }
 
+function stopMusic() {
+  if (schedTimer !== null) clearInterval(schedTimer);
+  schedTimer = null;
+}
+
 function syncMusic() {
-  if (!ctx) return;
+  if (!ctx || ctx.state === 'closed') {
+    stopMusic();
+    return;
+  }
   const want = enabled && musicOn;
   const lv = LEVEL[mode] || LEVEL.menu;
   musicBus.gain.setTargetAtTime(want ? lv.music : 0, ctx.currentTime, 0.3);
-  if (want && !schedTimer) {
-    nextT = ctx.currentTime + 0.1;
+  if (!want || !ready()) {
+    stopMusic();
+    return;
+  }
+  if (schedTimer === null) {
+    nextT = ctx.currentTime + 0.06;
     step = 0;
+    scheduler();
     schedTimer = setInterval(scheduler, 30);
-  } else if (!want && schedTimer) {
-    clearInterval(schedTimer);
-    schedTimer = null;
   }
 }
 
@@ -463,3 +542,4 @@ export function vibrate(ms) {
     /* 不支持就算了 */
   }
 }
+

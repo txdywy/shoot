@@ -112,9 +112,8 @@ test('球员特性会改变判定窗口', () => {
   const klay = getShooter('klay');
   assert.ok(zoneFor(dame, { ballType: 'deep' }) > dame.zoneMs);
   assert.ok(zoneFor(klay, { ballType: 'deep' }) < klay.zoneMs);
-  const kobe = getShooter('kobe');
-  assert.equal(zoneFor(kobe, { spotIndex: 6 }), zoneFor(kobe, { spotIndex: 0 }));
-  assert.ok(zoneFor(curry, { spotIndex: 6 }) < zoneFor(curry, { spotIndex: 0 }));
+  // Fatigue now uses actual exertion/time instead of rack number (control.test.mjs).
+  assert.ok(zoneFor(curry, { zoneScale: 0.7 }) < zoneFor(curry));
   assert.ok(zoneFor(curry, { difficulty: 'easy' }) > zoneFor(curry, { difficulty: 'hard' }));
 });
 

@@ -16,6 +16,7 @@
 
 export const STATION_NAMES = ['右侧底角', '右侧 45°', '弧顶', '左侧 45°', '左侧底角'];
 
+// 卡通肤色色票按球员单独调色；光照由场景决定，不对照片像素取样。
 export const SHOOTERS = [
   {
     id: 'curry',
@@ -30,7 +31,7 @@ export const SHOOTERS = [
     hotSpot: 2, ai: 0.64,
     motion: { dip: 0.06, jump: 0.16, fade: 0 },
     form: { setX: 0.02, setY: 0.84, elbow: 0.12, oneMotion: true, follow: 0.45, push: 0.2 },
-    look: { skin: '#8a5a3c', tattoo: { right: 'wrist', left: 'wrist' }, band: null, sleeve: null },
+    look: { skin: '#b77952', tattoo: { right: 'wrist', left: 'wrist' }, band: null, sleeve: null },
     trait: { type: 'heat', name: '越投越热', desc: '连中 3 球后进入火热状态，判定窗口 +25%' },
   },
   {
@@ -46,7 +47,7 @@ export const SHOOTERS = [
     hotSpot: 1, ai: 0.61,
     motion: { dip: 0.03, jump: 0.14, fade: 0 },
     form: { setX: 0.1, setY: 0.95, elbow: 0.05, oneMotion: false, follow: 0.6, push: 0.15 },
-    look: { skin: '#a8714f', tattoo: { right: null, left: null }, band: null, sleeve: null },
+    look: { skin: '#c29273', tattoo: { right: null, left: null }, band: null, sleeve: null },
     trait: { type: 'streak', name: '手感爆棚', desc: '连中 4 球后判定窗口 +35%，断了就清零' },
   },
   {
@@ -62,7 +63,7 @@ export const SHOOTERS = [
     hotSpot: 0, ai: 0.62,
     motion: { dip: 0.07, jump: 0.26, fade: 0 },
     form: { setX: 0.06, setY: 1.05, elbow: 0.0, oneMotion: false, follow: 0.5, push: 0.1 },
-    look: { skin: '#6a4129', tattoo: { right: null, left: null }, band: null, sleeve: null },
+    look: { skin: '#81543c', tattoo: { right: null, left: null }, band: null, sleeve: null },
     trait: { type: 'pure', name: '完美姿势', desc: '随机偏差最小，完美出手判定更宽' },
   },
   {
@@ -78,7 +79,7 @@ export const SHOOTERS = [
     hotSpot: 4, ai: 0.58,
     motion: { dip: 0.05, jump: 0.18, fade: 0.08 },
     form: { setX: 0.2, setY: 1.0, elbow: 1.0, oneMotion: false, follow: 0.35, push: 0.25 },
-    look: { skin: '#5a3825', tattoo: { right: null, left: null }, band: 'both', sleeve: null },
+    look: { skin: '#744733', tattoo: { right: null, left: null }, band: 'both', sleeve: null },
     trait: { type: 'clutch', name: '关键先生', desc: '最后 15 秒判定窗口 +30%' },
   },
   {
@@ -94,7 +95,7 @@ export const SHOOTERS = [
     hotSpot: 3, ai: 0.6,
     motion: { dip: 0.08, jump: 0.08, fade: 0 },
     form: { setX: 0.24, setY: 1.12, elbow: 0.45, oneMotion: false, follow: 0.4, push: 0.05 },
-    look: { skin: '#f0cfb2', tattoo: { right: null, left: null }, band: null, sleeve: null },
+    look: { skin: '#eac3a5', tattoo: { right: null, left: null }, band: null, sleeve: null },
     trait: { type: 'money', name: '花球大师', desc: '花球判定窗口 +30%' },
   },
   {
@@ -110,7 +111,7 @@ export const SHOOTERS = [
     hotSpot: 2, ai: 0.58,
     motion: { dip: 0.05, jump: 0.16, fade: 0.32 },
     form: { setX: 0.04, setY: 1.28, elbow: 0.2, oneMotion: false, follow: 0.4, push: 0.0 },
-    look: { skin: '#efcaa9', tattoo: { right: null, left: null }, band: null, sleeve: null },
+    look: { skin: '#e4b392', tattoo: { right: null, left: null }, band: null, sleeve: null },
     trait: { type: 'deep', name: '高点出手', desc: '超远球判定窗口不缩小，还 +15%' },
   },
   {
@@ -126,7 +127,7 @@ export const SHOOTERS = [
     hotSpot: 2, ai: 0.6,
     motion: { dip: 0.06, jump: 0.18, fade: 0.04 },
     form: { setX: 0.06, setY: 1.0, elbow: 0.25, oneMotion: true, follow: 0.4, push: 0.3 },
-    look: { skin: '#5b3a25', tattoo: { right: 'sleeve', left: 'forearm' }, band: null, sleeve: null },
+    look: { skin: '#87573e', tattoo: { right: 'sleeve', left: 'forearm' }, band: null, sleeve: null },
     trait: { type: 'logo', name: 'Dame Time', desc: '超远球判定窗口 +35%' },
   },
   {
@@ -142,7 +143,7 @@ export const SHOOTERS = [
     hotSpot: 1, ai: 0.5,
     motion: { dip: 0.07, jump: 0.34, fade: 0.12 },
     form: { setX: 0.1, setY: 1.15, elbow: 0.1, oneMotion: false, follow: 0.35, push: 0.1 },
-    look: { skin: '#5c3a26', tattoo: { right: null, left: null }, band: 'left-high', sleeve: null },
+    look: { skin: '#76472e', tattoo: { right: null, left: null }, band: 'left-high', sleeve: null },
     trait: { type: 'killer', name: '杀手本能', desc: '投丢后下一球判定窗口 +30%' },
   },
   {
@@ -158,7 +159,7 @@ export const SHOOTERS = [
     hotSpot: 3, ai: 0.51,
     motion: { dip: 0.06, jump: 0.3, fade: 0.15 },
     form: { setX: 0.08, setY: 1.15, elbow: 0.15, oneMotion: false, follow: 0.4, push: 0.05 },
-    look: { skin: '#7a4b2f', tattoo: { right: null, left: 'upper' }, band: null, sleeve: 'right' },
+    look: { skin: '#a26847', tattoo: { right: null, left: 'upper' }, band: null, sleeve: 'right' },
     trait: { type: 'mamba', name: '曼巴精神', desc: '后面几个点不会疲劳，判定窗口不缩小' },
   },
   {
@@ -174,7 +175,7 @@ export const SHOOTERS = [
     hotSpot: 2, ai: 0.52,
     motion: { dip: 0.1, jump: 0.24, fade: 0.05 },
     form: { setX: 0.15, setY: 1.05, elbow: 0.35, oneMotion: false, follow: 0.35, push: 0.35 },
-    look: { skin: '#5a3825', tattoo: { right: 'sleeve', left: 'sleeve' }, band: 'right', sleeve: null },
+    look: { skin: '#704a38', tattoo: { right: 'sleeve', left: 'sleeve' }, band: 'right', sleeve: null },
     trait: { type: 'power', name: '力量出手', desc: '超远球判定窗口不缩小' },
   },
 ];

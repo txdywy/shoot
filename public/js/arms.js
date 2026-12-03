@@ -27,18 +27,18 @@ function handGeometry(mirror) {
   const g = [];
   // 手掌：压扁的球，边缘圆润
   const palm = new THREE.SphereGeometry(1, 12, 8);
-  palm.scale(0.4, 0.46, 0.15);
+  palm.scale(0.435, 0.46, 0.184);
   palm.translate(0, 0.44, 0);
   g.push(palm);
   // 手腕到手掌的过渡
   const heel = new THREE.SphereGeometry(1, 10, 6);
-  heel.scale(0.3, 0.22, 0.14);
-  heel.translate(0.02, 0.12, 0);
+  heel.scale(0.308, 0.255, 0.166);
+  heel.translate(0, 0.10, 0);
   g.push(heel);
   // 四根手指，两节，微微弯向掌心（托着球）；指尖是圆的
-  const fx = [-0.27, -0.09, 0.09, 0.27];
-  const fl = [0.5, 0.62, 0.66, 0.6];
-  const fr = [0.068, 0.078, 0.078, 0.074];
+  const fx = [-0.29, -0.10, 0.10, 0.29];
+  const fl = [0.41, 0.54, 0.57, 0.50];
+  const fr = [0.084, 0.096, 0.096, 0.089];
   fx.forEach((x, i) => {
     const l1 = fl[i] * 0.55;
     const l2 = fl[i] * 0.5;
@@ -54,13 +54,13 @@ function handGeometry(mirror) {
     g.push(b);
   });
   // 大拇指：根部肉垫 + 两节
-  const pad = new THREE.SphereGeometry(1, 8, 6);
-  pad.scale(0.16, 0.24, 0.13);
+  const pad = new THREE.SphereGeometry(1, 10, 8);
+  pad.scale(0.172, 0.25, 0.15);
   pad.rotateZ(0.5);
   pad.translate(-0.3, 0.3, 0.05);
   g.push(pad);
-  const t = new THREE.CapsuleGeometry(0.085, 0.42, 2, 6);
-  t.translate(0, 0.21, 0);
+  const t = new THREE.CapsuleGeometry(0.113, 0.335, 3, 8);
+  t.translate(0, 0.1675, 0);
   t.rotateZ(0.85);
   t.rotateY(-0.5);
   t.translate(-0.38, 0.3, 0.08);
@@ -85,10 +85,29 @@ function handGeometry(mirror) {
   return geo;
 }
 
-function shade(hex, k) {
-  const c = new THREE.Color(hex);
-  c.multiplyScalar(k);
-  return `#${c.getHexString()}`;
+// 纵向截面从近端到远端。用真正的轮廓塑造圆润的肌腹和手腕，
+// 不用突出的肘部球体去连接两根直管。
+const UPPER_PROFILE = [
+  [0.94, -0.51], [1, -0.37], [0.99, -0.23], [0.93, -0.08],
+  [0.84, 0.13], [0.77, 0.31], [0.72, 0.47], [0.66, 0.55],
+];
+const FORE_PROFILE = [
+  [0.67, -0.55], [0.75, -0.43], [0.85, -0.26], [0.82, -0.12],
+  [0.70, 0.07], [0.58, 0.27], [0.49, 0.39], [0.45, 0.51],
+];
+function armGeometry(profile) {
+  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 16);
+}
+function foreRadius(t) {
+  const y = t - 0.5;
+  for (let i = 1; i < FORE_PROFILE.length; i += 1) {
+    const [r1, y1] = FORE_PROFILE[i];
+    if (y <= y1) {
+      const [r0, y0] = FORE_PROFILE[i - 1];
+      return r0 + (r1 - r0) * ((y - y0) / (y1 - y0));
+    }
+  }
+  return FORE_PROFILE[FORE_PROFILE.length - 1][0];
 }
 
 // 手臂贴图：肤色、纹身（自创的花纹，不照搬真人）、护臂
@@ -98,12 +117,8 @@ function armTexture(look, kind, side) {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d');
-  const skin = look.skin;
-  const g = ctx.createLinearGradient(0, 0, 256, 0);
-  g.addColorStop(0, shade(skin, 0.82));
-  g.addColorStop(0.5, skin);
-  g.addColorStop(1, shade(skin, 0.82));
-  ctx.fillStyle = g;
+  // Three.js 统一计算手、肘、手臂的光照，避免同一肤色出现硬接缝。
+  ctx.fillStyle = look.skin;
   ctx.fillRect(0, 0, 256, 256);
   const ink = 'rgba(25,25,35,0.62)';
   const t = look.tattoo && look.tattoo[side];
@@ -224,9 +239,9 @@ export function createArms(camera) {
   const root = new THREE.Group();
   camera.add(root);
   root.visible = false;
-  const cyl = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
-  // 前臂：手腕那头细
-  const foreGeo = new THREE.CylinderGeometry(0.62, 1, 1, 14, 1, true);
+  const upperGeo = armGeometry(UPPER_PROFILE);
+  const foreGeo = armGeometry(FORE_PROFILE);
+  const cuffGeo = new THREE.CylinderGeometry(0.9, 1, 1, 16, 1, true);
   const handGeoR = handGeometry(false);
   const handGeoL = handGeometry(true);
   const jointGeo = new THREE.SphereGeometry(1, 12, 8);
@@ -240,11 +255,11 @@ export function createArms(camera) {
       skinMat: new THREE.MeshLambertMaterial({ color: 0xffffff }),
       bandMat: new THREE.MeshLambertMaterial({ color: 0xffffff }),
     };
-    s.upper = new THREE.Mesh(cyl, s.upperMat);
+    s.upper = new THREE.Mesh(upperGeo, s.upperMat);
     s.fore = new THREE.Mesh(foreGeo, s.foreMat);
-    s.elbow = new THREE.Mesh(jointGeo, s.upperMat);
+    s.elbow = new THREE.Mesh(jointGeo, mk());
     s.hand = new THREE.Mesh(name === 'right' ? handGeoR : handGeoL, s.skinMat);
-    s.band = new THREE.Mesh(cyl, s.bandMat);
+    s.band = new THREE.Mesh(cuffGeo, s.bandMat);
     s.band.visible = false;
     [s.upper, s.fore, s.elbow, s.hand, s.band].forEach((m) => {
       m.frustumCulled = false;
@@ -280,6 +295,7 @@ export function createArms(camera) {
       a.foreMat.needsUpdate = true;
       a.upperMat.needsUpdate = true;
       a.skinMat.color.set(look.skin);
+      a.elbow.material.color.set(sleeve ? s.colors.base : look.skin);
       const bt = bandTexture(s.colors, s.team || '');
       owned.push(bt);
       a.bandMat.map = bt;
@@ -350,12 +366,12 @@ export function createArms(camera) {
     a.E.copy(a.S).addScaledVector(u, x).addScaledVector(pole, h);
   }
 
-  function placeSeg(mesh, from, to, rad) {
+  function placeSeg(mesh, from, to, rad, depth = 1) {
     tmp2.subVectors(to, from);
     const len = tmp2.length();
     mesh.position.copy(from).addScaledVector(tmp2, 0.5);
     mesh.quaternion.setFromUnitVectors(up, tmp2.divideScalar(len || 1));
-    mesh.scale.set(rad, len, rad);
+    mesh.scale.set(rad, len, rad * depth);
   }
 
   function placeHand(a, r) {
@@ -439,10 +455,10 @@ export function createArms(camera) {
     solve(R, la, lb, pole.set(0.3 + flare * 1.3, -1, 0.25));
     solve(L, la, lb, tmp2.set(-0.9, -1, 0.2));
     [R, L].forEach((a) => {
-      placeSeg(a.upper, a.S, a.E, r * 0.62);
+      placeSeg(a.upper, a.S, a.E, r * 0.78, 0.90);
       a.elbow.position.copy(a.E);
-      a.elbow.scale.setScalar(r * 0.6);
-      placeSeg(a.fore, a.E, a.W, r * 0.5);
+      a.elbow.scale.set(r * 0.531, r * 0.537, r * 0.484);
+      placeSeg(a.fore, a.E, a.W, r * 0.75, 0.90);
       placeHand(a, r);
     });
     // 护腕：贴着手腕；乔丹那种戴在前臂上半段
@@ -453,7 +469,7 @@ export function createArms(camera) {
       const t1 = high ? 0.55 : 0.97;
       tmp.copy(a.E).lerp(a.W, t0);
       tmp2.copy(a.E).lerp(a.W, t1);
-      placeSeg(a.band, tmp, tmp2, r * (high ? 0.47 : 0.36));
+      placeSeg(a.band, tmp, tmp2, r * (foreRadius(t0) * 0.75 + 0.05), 0.94);
     });
   }
 
