@@ -7,9 +7,9 @@ import {
 } from './contest.js';
 import {
   holdForValue, judgeRelease, jumpReleaseErrors, launchReticleShot, G, BALL_R, RIM_R,
-  createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
-} from './shot.js';
-import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection } from './control.js';
+  createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor, traceAimArc,
+} from './shot.js?v=2';
+import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=2';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setMusic, setMusicMode, vibrate } from './audio.js';
@@ -57,6 +57,8 @@ let viewportW = window.innerWidth;
 let viewportH = window.innerHeight;
 let focalY;
 const reticle = $('reticle');
+const aimArc = $('aimArc');
+const aimArcPath = $('aimArcPath');
 const meter = $('meter');
 const swipeGuide = $('swipeGuide');
 function resize() {
@@ -1035,11 +1037,15 @@ function startHold(at = now()) {
   g.holdStart = at;
   g.swipe = null;
   const s = app.shooter;
-  g.control = shotControl(s, getStamina(g), drawBias(g),
+  const bias = drawBias(g);
+  g.control = shotControl(s, getStamina(g), bias,
     settings.difficulty, g.kind === 'practice');
   g.shotContext = { ...currentContext(g), ...g.control };
-  g.aimX0 = g.aimX = g.control.sway * 2.05;
-  g.aimY0 = g.aimY = g.control.driftY;
+  const initialAim = reticleStart(bias, RIM_R);
+  g.aimX0 = g.aimX = initialAim.x;
+  g.aimY0 = g.aimY = initialAim.y;
+  g.arcAt = -Infinity;
+  g.arcPath = '';
   g.aimKeys?.clear();
   g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
   layoutMeter(g);
@@ -1065,6 +1071,7 @@ function clearInput(g) {
   g.aimKeys?.clear();
   if (pointer !== null && touchEl.hasPointerCapture?.(pointer)) touchEl.releasePointerCapture(pointer);
   reticle.classList.remove('show');
+  aimArc.classList.remove('show');
 }
 
 function cancelHold(g) {
@@ -1237,6 +1244,52 @@ window.addEventListener('blur', () => cancelHold(app.game));
 const tmpV = new THREE.Vector3();
 
 const tmpQ = new THREE.Quaternion();
+function releaseFrame(g, hold, swipe) {
+  const plan = g.motion.plan;
+  const fall = swipe?.fall ?? fallFraction(hold, plan.peak, plan.land);
+  // Map displayed power on descent to its equivalent rise time. The separate
+  // landing penalty then works consistently for the guide and the shot.
+  const timingHold = swipe ? risingTimeAtPower(swipe.power, plan)
+    : fall ? risingTimeAtPower(jumpCharge(hold, plan), plan) : hold;
+  return { fall, judge: judgeRelease(timingHold, app.shooter, g.shotContext) };
+}
+
+const arcOrigin = new THREE.Vector3();
+const arcProjection = new THREE.Vector3();
+function updateAimArc(g, at, hold, swipe) {
+  // Keep updates responsive without adding a second 3D draw or per-frame
+  // physics solve. A stationary touch can keep its identical SVG path.
+  if (at - g.arcAt < 1 / 24) return;
+  g.arcAt = at;
+  const { fall, judge } = releaseFrame(g, hold, swipe);
+  const s = app.shooter;
+  const err = jumpReleaseErrors(judge, s, fall, null); // never consume actual shot randomness
+  camera.updateMatrixWorld(true);
+  camera.localToWorld(arcOrigin.copy(world.handBall.position));
+  let d = '';
+  let first = true;
+  let lastX, lastY;
+  traceAimArc(arcOrigin, s.arc, err, g.aimX, g.aimY, fall, p => {
+    arcProjection.set(p.x, p.y, p.z).project(camera);
+    if (!Number.isFinite(arcProjection.x + arcProjection.y) || Math.abs(arcProjection.z) > 1) {
+      first = true;
+      return;
+    }
+    const px = Math.round((arcProjection.x + 1) * viewportW / 2);
+    const py = Math.round((1 - arcProjection.y) * viewportH / 2);
+    if (!first && px === lastX && py === lastY) return;
+    d += `${first ? 'M' : 'L'}${px} ${py}`;
+    first = false;
+    lastX = px;
+    lastY = py;
+  });
+  if (d !== g.arcPath || !aimArc.classList.contains('show')) {
+    g.arcPath = d;
+    aimArcPath.setAttribute('d', d);
+    aimArc.classList.toggle('show', d.includes('L'));
+  }
+}
+
 function shoot(g, hold, swipe = null) {
   g.holding = false;
   clearInput(g);
@@ -1245,12 +1298,7 @@ function shoot(g, hold, swipe = null) {
   const s = app.shooter;
   const ctx = g.shotContext;
   const plan = g.motion.plan;
-  const fall = swipe?.fall ?? fallFraction(hold, plan.peak, plan.land);
-  // Map displayed power on descent to its equivalent rise time, then apply
-  // the separate landing penalty so the green zone works on both passes.
-  const timingHold = swipe ? risingTimeAtPower(swipe.power, plan)
-    : fall ? risingTimeAtPower(jumpCharge(hold, plan), plan) : hold;
-  const judge = judgeRelease(timingHold, s, ctx);
+  const { fall, judge } = releaseFrame(g, hold, swipe);
   const err = jumpReleaseErrors(judge, s, fall);
   const offset = Math.hypot(g.aimX, g.aimY);
   const centered = offset <= g.control.aimTolerance;
@@ -1648,7 +1696,11 @@ function stepGame(g, dt) {
   world.armPose.hp = hp;
   world.armPose.d = HAND_D;
   placeCamera(motionCamera(camTmp, g.camPos, mo, stepBob));
-  if (g.holding) showReticle(g, projectReticle());
+  if (g.holding) {
+    showReticle(g, projectReticle());
+    const hold = swipe ? swipePoseTime(swipe, g.motion.plan) : Math.max(0, at - g.holdStart);
+    updateAimArc(g, at, hold, swipe);
+  }
 
   // 飞行的球：固定步长物理
   for (let i = g.flying.length - 1; i >= 0; i -= 1) {

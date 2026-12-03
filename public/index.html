@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=8" />
+  <link rel="stylesheet" href="css/style.css?v=9" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -147,6 +147,15 @@
       <div class="meter-mark" id="meterMark"></div>
     </div>
     <div id="swipeGuide" class="swipe-guide" hidden></div>
+    <svg id="aimArc" class="aim-arc" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="aimArcInk" x1="0%" x2="0%" y1="0%" y2="100%">
+          <stop offset="0" stop-color="#b6ffee" stop-opacity=".94"/>
+          <stop offset="1" stop-color="#d9fff5" stop-opacity=".45"/>
+        </linearGradient>
+      </defs>
+      <path id="aimArcPath" d="" stroke="url(#aimArcInk)"/>
+    </svg>
     <div id="reticle" class="reticle" aria-hidden="true"><i></i></div>
     <div class="feedback" id="feedback"></div>
     <div class="popups" id="popups"></div>
@@ -187,6 +196,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=10"></script>
+  <script type="module" src="js/main.js?v=11"></script>
 </body>
 </html>

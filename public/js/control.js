@@ -97,6 +97,16 @@ export function fallFraction(hold, peak, land) {
   return clamp((hold - peak) / (land - peak));
 }
 
+// Start 2–5 inches below the hoop, with a subtle sideways spread. Both
+// offsets are expressed in projected rim radii, just like drag input.
+export function reticleStart(sample, rimRadius) {
+  const draw = clamp(sample);
+  return {
+    x: (2 * draw - 1) * 0.0254 / rimRadius,
+    y: -(2 + 3 * ((draw * 7) % 1)) * 0.0254 / rimRadius,
+  };
+}
+
 // A relative drag can reach both screen edges from anywhere the thumb
 // started. There is no aiming boundary around the hoop (or inside the view).
 export function aimDrag(start, origin, point, size) {

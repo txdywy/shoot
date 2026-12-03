@@ -196,6 +196,37 @@ async function run(viewport, label) {
       ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, aimOnly: true,
       preservedBias: true, attempts: 0, holding: false});
   }
+  // Flight guide must update in the visible HUD, never intercept input,
+  // and disappear on cancellation without consuming or rerolling the ball.
+  const beginGuide = await page.evaluate((mobile) => {
+    const g = window.__shoot.app.game;
+    const fire = (type, x, y) => document.querySelector('#touch').dispatchEvent(new PointerEvent(type, {
+      bubbles: true, button: 0, pointerId: 10, isPrimary: true,
+      pointerType: mobile ? 'touch' : 'mouse', clientX: x, clientY: y,
+    }));
+    fire('pointerdown', 150, 360);
+    return {x:g.aimX, y:g.aimY, seed:g.biasSample};
+  }, Boolean(viewport.hasTouch));
+  assert.ok(Math.abs(beginGuide.x) <= .12 && beginGuide.y <= -.22 && beginGuide.y > -.56);
+  const guide = page.locator('#aimArc');
+  const pathGuide = page.locator('#aimArcPath');
+  await guide.waitFor({state:'visible'});
+  const initialArc = await pathGuide.getAttribute('d');
+  assert.match(initialArc, /^M-?\d+ -?\d+L/);
+  assert.equal(await guide.evaluate(el=>getComputedStyle(el).pointerEvents), 'none');
+  await page.screenshot({path:path.join(out, `${label}-5b-aim-arc.png`)});
+  await page.evaluate((mobile) => {
+    document.querySelector('#touch').dispatchEvent(new PointerEvent('pointermove', {
+      bubbles:true, button:0, pointerId:10, isPrimary:true,
+      pointerType:mobile?'touch':'mouse', clientX:225, clientY:357,
+    }));
+  }, Boolean(viewport.hasTouch));
+  await page.waitForFunction(d => document.querySelector('#aimArcPath').getAttribute('d') !== d, initialArc);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await guide.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(() => ({
+    attempts:window.__shoot.app.game.round.attempts, seed:window.__shoot.app.game.biasSample,
+  })), {attempts:0, seed:beginGuide.seed});
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
   await page.keyboard.press('Enter');
