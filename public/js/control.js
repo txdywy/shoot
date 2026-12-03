@@ -68,20 +68,46 @@ export function shotControl(shooter, stamina, sample, difficulty, practice = fal
   };
 }
 
-// One monotonic press time drives both the jump and the power meter.
-export const PEAK_DELAY = 0.94;
-export function jumpCharge(hold, peak, land) {
-  const fall = fallFraction(hold, peak, land);
-  return hold < peak ? clamp(hold / peak) ** 1.25 : 1 - fall;
+// One press clock drives the lift, each player's green band, and landing.
+const CHARGE_EASE = 1.25;
+export const DESCENT_SCALE = 1.35;
+export function releasePlan(shooter, ideal, jump, gravity) {
+  const up = Math.sqrt(2 * jump / gravity);
+  const liftTime = up * (shooter.releasePhase ?? 0.86);
+  const peak = ideal + up - liftTime;
+  return { ...jumpTiming(peak, jump, gravity), ideal, peak, liftTime,
+    sweetPower: shooter.sweetPower ?? 0.82, land: peak + up * DESCENT_SCALE };
+}
+export function idealJumpHeight(shooter, jump) {
+  const u = shooter.releasePhase ?? 0.86;
+  return jump * u * (2 - u);
+}
+export function jumpCharge(hold, plan) {
+  const { ideal, peak, land, sweetPower: sweet } = plan;
+  if (hold >= peak) return 1 - fallFraction(hold, peak, land);
+  if (hold <= ideal) return sweet * clamp(hold / ideal) ** CHARGE_EASE;
+  return sweet + (1 - sweet) * ((hold - ideal) / (peak - ideal));
+}
+export function risingTimeAtPower(power, {ideal, peak, sweetPower: sweet}) {
+  const p = clamp(power);
+  return p <= sweet ? ideal * (p / sweet) ** (1 / CHARGE_EASE)
+    : ideal + (peak - ideal) * (p - sweet) / (1 - sweet);
 }
 export function fallFraction(hold, peak, land) {
   return clamp((hold - peak) / (land - peak));
 }
-export function aimOffset(start, dx, pixelsPerRim) {
-  return clamp(start + 0.88 * dx / pixelsPerRim, -3, 3);
+
+// A relative drag can reach both screen edges from anywhere the thumb
+// started. There is no aiming boundary around the hoop (or inside the view).
+export function aimDrag(start, origin, point, size) {
+  const delta = point - origin;
+  if (!delta) return start;
+  const travel = delta > 0 ? size - origin : origin;
+  const available = delta > 0 ? size - start : start;
+  return start + delta * available / Math.max(1, travel);
 }
 export function aimCorrection(start, direction, seconds, initial = false) {
-  return clamp(start + direction * ((initial ? 0.16 : 0) + seconds * 3.8), -3, 3);
+  return start + direction * ((initial ? 0.22 : 0) + seconds * 11);
 }
 
 // Camera looks at the hoop axis, slightly below the actual rim center.

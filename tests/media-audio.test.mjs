@@ -15,6 +15,7 @@ function fixture({ standalone = false } = {}) {
     requests = [];
     constructor() { super(); nodes.push(this); }
     setAttribute() {}
+    load() { this.currentTime = 0; this.ended = false; }
     pause() { this.paused = true; this.dispatchEvent(new Event('pause')); }
     play() {
       const at = this.currentTime;
@@ -62,13 +63,13 @@ test('trusted test starts audible sprite synchronously with music disabled and r
   assert.equal(await f.audio.unlock(true), false);
 });
 
-test('initial gesture primes one sprite, enables looping music, and background restores only music', async () => {
+test('initial gesture primes one sprite, enables music, and background restores only music', async () => {
   const f = fixture();
   const start = f.audio.unlock();
   const [track, fx] = f.nodes;
   assert.equal(fx.requests[0].at, 0);
   assert.equal(track.requests.length, 1);
-  assert.equal(track.loop, true);
+  assert.equal(track.loop, false);
   fx.requests[0].allow();
   track.requests[0].allow();
   assert.equal(await start, true);
@@ -176,7 +177,7 @@ test('critical attacks preempt crowd audio, and hiding or muting clears queued i
   assert.ok(fx.paused);
 });
 
-test('duplicate gesture hooks do not re-prime or rewrite a healthy audio session; manual test may reassert', async () => {
+test('duplicate gesture hooks and the manual test leave a healthy audio session alone', async () => {
   const f = fixture();
   const first = f.audio.unlock();
   assert.equal(f.audio.unlock(), first);
@@ -189,7 +190,7 @@ test('duplicate gesture hooks do not re-prime or rewrite a healthy audio session
   assert.equal(fx.requests.length, 1);
   assert.equal(track.requests.length, 1);
   const manual = f.audio.unlock(true);
-  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes.length, 1);
   assert.equal(fx.requests[1].at, .2);
   fx.requests[1].allow();
   assert.equal(await manual, true);
@@ -302,4 +303,84 @@ test('a completed cue is recognized even when every progress callback was delaye
   assert.ok(f.audio.status().court.board.lastAudible > 0);
   assert.equal(sprite.requests.length, 1, 'never play an audible clip a second time via fallback');
   f.audio.setSound(false);
+});
+
+test('slow BGM decode only issues one play request across shot gestures and keeps media position', async () => {
+  const f = fixture({ standalone: true });
+  const first = f.audio.unlock();
+  const [track, sprite, ...clips] = f.nodes;
+  sprite.requests[0].allow();
+  for (const clip of clips) {
+    clip.requests[0].allow();
+    progress(clip, 0.04);
+  }
+  // Simulate WebKit: paused=false as soon as play() queues, decode may arrive later.
+  track.paused = false;
+  track.currentTime = 2.45;
+  f.audio.setMode('play');
+  f.audio.unlock();
+  f.audio.unlock();
+  f.audio.setMusic(true);
+  f.audio.setSound(true);
+  assert.equal(track.requests.length, 1);
+  track.requests[0].allow();
+  await first;
+  const fired = f.audio.play('board');
+  clips[0].requests[1].allow();
+  progress(clips[0], 0.17);
+  assert.equal(await fired, true);
+  f.audio.unlock();
+  progress(track, 3.14);
+  assert.equal(track.currentTime, 3.14);
+  assert.equal(track.requests.length, 1);
+  assert.equal(track.paused, false);
+  assert.equal(f.writes.length, 1);
+  f.audio.setSound(false);
+});
+
+test('unexpected system pause gets one position-preserving retry; muting cannot trigger it', async () => {
+  const f = fixture();
+  let initial = f.audio.unlock();
+  const [track, sprite] = f.nodes;
+  sprite.requests[0].allow();
+  track.requests[0].allow();
+  await initial;
+  progress(track, 4.2);
+  track.pause();
+  await new Promise((resolve) => setTimeout(resolve, 105));
+  assert.equal(track.requests.length, 2);
+  assert.equal(track.requests[1].at, 4.2);
+  f.audio.unlock();
+  f.audio.unlock();
+  assert.equal(track.requests.length, 2);
+  track.requests[1].allow();
+  await new Promise((resolve) => setImmediate(resolve));
+  f.audio.setMusic(false);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(track.requests.length, 2);
+  assert.ok(track.paused);
+});
+
+
+
+test('restart music only after a natural end, bypassing native seek-to-zero looping', async () => {
+  const f = fixture();
+  const ready = f.audio.unlock();
+  const [track, sprite] = f.nodes;
+  sprite.requests[0].allow();
+  track.requests[0].allow();
+  await ready;
+  track.currentTime = 83;
+  track.ended = true;
+  track.pause();
+  track.dispatchEvent(new Event('ended'));
+  assert.equal(track.requests.length, 2);
+  assert.equal(track.requests[1].at, 0);
+  track.requests[1].allow();
+  await new Promise(r => setImmediate(r));
+  assert.equal(track.paused, false);
+  f.audio.setMusic(false);
+  track.ended = true;
+  track.dispatchEvent(new Event('ended'));
+  assert.equal(track.requests.length, 2, 'never loop when muted');
 });

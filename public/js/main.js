@@ -8,7 +8,7 @@ import {
   holdForValue, judgeRelease, jumpReleaseErrors, launchReticleShot, G, BALL_R, RIM_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
-import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, PEAK_DELAY, jumpCharge, fallFraction, aimOffset, aimCorrection, hoopProjection } from './control.js';
+import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
@@ -66,7 +66,6 @@ function resize() {
   viewportH = h;
   world.resize(w, h);
   focalY = h / (2 * Math.tan(camera.fov * Math.PI / 360));
-  cancelHold(app.game);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
@@ -587,25 +586,21 @@ function eyeFor(spot) {
   const m = motionOf(shooter);
   const distance = len + 0.35;
   const handY = HAND_D * Math.tan((camera.fov * Math.PI) / 360) * 0.42 * (shooter.form?.setY ?? 1);
-  const baseY = baseEyeHeight(shooter.release, m.jump, HOOP_LOOK.y, distance + m.fade * 0.5, handY, HAND_D + 0.05);
+  const baseY = baseEyeHeight(shooter.release, idealJumpHeight(shooter, m.jump), HOOP_LOOK.y, distance + m.fade * 0.5, handY, HAND_D + 0.05);
   return new THREE.Vector3(p.x * distance / len, baseY, p.z * distance / len);
 }
 
 // ---------- 投篮动作（第一人称） ----------
 // 真实的跳投：接球 → 下蹲蓄力（球落到胸前）→ 蹬地起跳，球举到额头上方 → 在跳到最高点附近出手 → 落地。
-// 起跳时机按“理想出手时间正好是跳到最高点”来算，所以看着镜头升到顶再松手就是最准的节奏。
+// 每个人按自己的举球与发力节奏到达甜点；它不必等到完全跳到最高。
 const DEFAULT_MOTION = { dip: 0.06, jump: 0.2, fade: 0 };
-const DESCENT_SCALE = 1.35;
 function motionOf(s) {
   return s.motion || DEFAULT_MOTION;
 }
 function motionPlan(s, fill = s.fill, jumpScale = 1) {
   const base = motionOf(s);
   const m = { ...base, jump: base.jump * jumpScale };
-  const ideal = holdForValue(s.target, fill);
-  const peak = ideal / PEAK_DELAY;
-  const jump = jumpTiming(peak, m.jump, G);
-  return { ...m, ideal, peak, land: peak + jump.tUp * DESCENT_SCALE, ...jump };
+  return { ...m, ...releasePlan(s, holdForValue(s.target, fill), m.jump, G) };
 }
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -633,7 +628,7 @@ function motionAt(plan, t, rel) {
   if (t < plan.land) {
     dy = plan.v0 * ta - 0.5 * G * ta * ta;
     back = plan.fade * smooth(ta / plan.air);
-    lift = 0.25 + 0.75 * smooth(ta / plan.tUp);
+    lift = 0.25 + 0.75 * smooth(ta / plan.liftTime);
     if (rel === null && ta > plan.tUp) lift -= 0.65 * smooth((ta - plan.tUp) / plan.tUp);
     return { dy, back, lift, dip: 0, done: false };
   }
@@ -964,15 +959,16 @@ function layoutMeter(g) {
   const s = app.shooter;
   const ctx = g.shotContext;
   const zone = zoneFor(s, ctx);
-  const { ideal: targetSec, peak, land } = g.motion.plan;
-  const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(peak, sec)), peak, land);
+  const plan = g.motion.plan;
+  const targetSec = plan.ideal;
+  const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(plan.peak, sec)), plan);
   const lo = toPct(targetSec - zone / 2000);
   const hi = toPct(targetSec + zone / 2000);
-  const band = s.trait.type === 'pure' ? 0.34 : 0.26;
-  const plo = toPct(targetSec - (zone / 2000) * band);
-  const phi = toPct(targetSec + (zone / 2000) * band);
   Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
-  Object.assign($('meterPerfect').style, { bottom: `${plo}%`, height: `${Math.max(1.2, phi - plo)}%` });
+  // Pin the sweet-spot mark to the player's intended release, not the visual
+  // midpoint of a timing band (the power curve is deliberately asymmetric).
+  const sweet = 100 * plan.sweetPower;
+  Object.assign($('meterPerfect').style, { bottom: `${sweet - 0.65}%`, height: '1.3%' });
   setMeterFill(0);
   $('meterMark').style.display = 'none';
   $('meter').className = 'meter show';
@@ -1076,7 +1072,6 @@ function startHold(at = now()) {
   layoutMeter(g);
   meter.dataset.phase = 'rise';
   const spot = projectReticle();
-  g.pointerScale = Math.max(7, spot.radius);
   showReticle(g, spot);
   reticle.classList.add('show');
   sfx.gather();
@@ -1130,27 +1125,29 @@ touchEl.addEventListener('pointerdown', (e) => {
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
 function moveAim(g, x, y) {
-  g.aimX = aimOffset(g.aimX0, x - g.pointerX, g.pointerScale);
-  g.aimY = aimOffset(g.aimY0, g.pointerY - y, g.pointerScale);
+  const spot = projectReticle();
+  const cx = viewportW / 2;
+  g.aimX = (aimDrag(cx + g.aimX0 * spot.radius, g.pointerX, x, viewportW) - cx) / spot.radius;
+  g.aimY = (spot.y - aimDrag(spot.y - g.aimY0 * spot.radius, g.pointerY, y, viewportH)) / spot.radius;
 }
-touchEl.addEventListener('pointermove', (e) => {
+window.addEventListener('pointermove', (e) => {
   const g = app.game;
   if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX, e.clientY);
 });
-touchEl.addEventListener('pointerup', (e) => {
-  if (e.isTrusted) unlockAudio();
+window.addEventListener('pointerup', (e) => {
   const g = app.game;
   if (!g?.holding || g.pointer !== e.pointerId) return;
+  if (e.isTrusted) unlockAudio();
   e.preventDefault();
   const at = eventSec(e);
   moveAim(g, e.clientX, e.clientY);
   endHold(g, at);
 });
-for (const event of ['pointercancel', 'lostpointercapture']) {
-  touchEl.addEventListener(event, (e) => {
-    if (app.game?.pointer === e.pointerId) cancelHold(app.game);
-  });
-}
+// Capture can be revoked when changing the viewport or crossing a HUD
+// control. Keep the gesture until the OS actually cancels or releases it.
+window.addEventListener('pointercancel', (e) => {
+  if (app.game?.pointer === e.pointerId) cancelHold(app.game);
+});
 touchEl.addEventListener('contextmenu', (e) => e.preventDefault());
 const interactive = (el) => el instanceof Element && el.closest('button, a, input, select, textarea, [contenteditable], [role="button"]');
 window.addEventListener('keydown', (e) => {
@@ -1207,7 +1204,7 @@ function shoot(g, hold) {
   const fall = fallFraction(hold, plan.peak, plan.land);
   // Map displayed power on descent to its equivalent rise time, then apply
   // the separate landing penalty so the green zone works on both passes.
-  const timingHold = fall ? plan.peak * jumpCharge(hold, plan.peak, plan.land) ** 0.8 : hold;
+  const timingHold = fall ? risingTimeAtPower(jumpCharge(hold, plan), plan) : hold;
   const judge = judgeRelease(timingHold, s, ctx);
   const err = jumpReleaseErrors(judge, s, fall);
   const offset = Math.hypot(g.aimX, g.aimY);
@@ -1233,7 +1230,7 @@ function shoot(g, hold) {
 
   // 力度条反馈
   const m = meter;
-  const pct = 100 * jumpCharge(hold, plan.peak, plan.land);
+  const pct = 100 * jumpCharge(hold, plan);
   m.dataset.phase = fall ? 'fall' : 'rise';
   setMeterFill(pct);
   const mark = $('meterMark');
@@ -1572,11 +1569,11 @@ function stepGame(g, dt) {
     if (mo.done && !g.holding) g.motion = null;
   }
   if (g.holding) {
-    const { peak, land } = g.motion.plan;
+    const plan = g.motion.plan;
     const hold = Math.max(0, at - g.holdStart);
-    const phase = hold >= peak ? 'fall' : 'rise';
+    const phase = hold >= plan.peak ? 'fall' : 'rise';
     if (meter.dataset.phase !== phase) meter.dataset.phase = phase;
-    setMeterFill(100 * jumpCharge(hold, peak, land));
+    setMeterFill(100 * jumpCharge(hold, plan));
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
     hb.visible = true;

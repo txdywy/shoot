@@ -199,7 +199,7 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }, tar
   const tz = target?.z ?? (-from.z / l0) * AIM_BACK;
   let dx = tx - from.x;
   let dz = tz - from.z;
-  const d = Math.hypot(dx, dz);
+  const d = Math.max(0.08, Math.hypot(dx, dz));
   const ux = dx / d;
   const uz = dz / d;
   const th = (arcDeg * Math.PI) / 180;
@@ -224,15 +224,18 @@ export function reticleTarget(from, x, y, fall = 0) {
   const distance = Math.hypot(from.x, from.z) || 1;
   const dx = -from.x / distance;
   const dz = -from.z / distance;
-  const side = x * RIM_R * (0.54 + 0.28 * fall);
-  const forward = AIM_BACK + y * RIM_R * (0.9 + 0.37 * fall);
+  // Fine control inside the rim; outside it the shot keeps following the
+  // visible aim, opening to a one-to-one court offset instead of capping.
+  const wide = (offset) => Math.min(1, Math.abs(offset) / 8);
+  const side = x * RIM_R * (0.54 + 0.46 * wide(x) + 0.28 * fall);
+  const forward = AIM_BACK + y * RIM_R * (0.9 + 0.1 * wide(y) + 0.37 * fall);
   return { x: dx * forward - dz * side, z: dz * forward + dx * side };
 }
 
 export function launchReticleShot(from, arc, errors, x, y, fall) {
   const velocity = launchVelocity(from, arc, errors, reticleTarget(from, x, y, fall));
   const spin = backspinFor(velocity);
-  spin.y = -0.35 * x;
+  spin.y = -0.35 * Math.max(-3, Math.min(3, x)); // bound spin, not direction
   return { velocity, spin };
 }
 
