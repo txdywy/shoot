@@ -43,6 +43,11 @@ export function createMediaAudio({
   let timer = null;
   let cueSequence = 0;
   let musicSequence = 0;
+  let musicRequest = null;
+  let musicStarted = false;
+  let recoveryTimer = null;
+  let recoveryUsed = false;
+  let courtWarmupRequested = false;
   let lastUnlockAt = -Infinity;
   let unlockPending = null;
   let activeCue = null;
@@ -62,7 +67,16 @@ export function createMediaAudio({
     effects.src = fxURL;
     track.addEventListener('error', () => { musicState = 'failed'; });
     track.addEventListener('pause', () => {
-      if (musicState === 'playing' && track.paused) musicState = 'paused';
+      if (track !== music || !track.paused) return;
+      if (musicState === 'playing') musicState = 'paused';
+      scheduleMusicRecovery();
+    });
+    track.addEventListener('playing', () => {
+      if (track === music && wantsMusic()) musicState = 'playing';
+    });
+    track.addEventListener('timeupdate', () => {
+      // Renew the one-shot recovery budget once decoding and time progress resume.
+      if (track === music && !track.paused) recoveryUsed = false;
     });
     effects.addEventListener('error', () => {
       interruptCue();
@@ -101,7 +115,8 @@ export function createMediaAudio({
 
   function setAudioSession() {
     try {
-      if (nav?.audioSession) nav.audioSession.type = 'playback';
+      const session = nav?.audioSession;
+      if (session && session.type !== 'playback') session.type = 'playback';
     } catch {
       // Older Safari and other browsers don't support AudioSession.
     }
@@ -121,28 +136,65 @@ export function createMediaAudio({
     if (soundState === 'playing' || soundState === 'loading') soundState = primed ? 'ready' : 'paused';
   }
 
-  function pauseMusic() {
-    ++musicSequence;
-    music?.pause();
-    if (musicState === 'playing' || musicState === 'loading') musicState = 'paused';
+  function wantsMusic() {
+    return music && enabled && musicOn && !page?.hidden && unlocked;
   }
 
-  function startMusic(fromGesture = false) {
-    if (!music || !enabled || !musicOn || page?.hidden || !unlocked) return Promise.resolve(false);
-    if (musicState === 'playing' && !music.paused) return Promise.resolve(true);
-    if (musicState === 'loading' && !fromGesture) return Promise.resolve(false);
+  function clearMusicRecovery() {
+    if (recoveryTimer !== null) clearTimeout(recoveryTimer);
+    recoveryTimer = null;
+  }
+
+  function scheduleMusicRecovery() {
+    if (!wantsMusic() || !musicStarted || recoveryUsed || musicRequest || recoveryTimer !== null) return;
+    // A genuine system pause can happen without visibilitychange. Retry once,
+    // at the existing media position, rather than restarting for each shot.
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (wantsMusic() && music.paused) {
+        recoveryUsed = true;
+        startMusic();
+      }
+    }, 80);
+  }
+
+  function pauseMusic() {
+    clearMusicRecovery();
+    ++musicSequence;
+    musicRequest = null;
+    recoveryUsed = false;
+    if (musicState === 'playing' || musicState === 'loading') musicState = 'paused';
+    music?.pause();
+  }
+
+  function startMusic() {
+    if (!wantsMusic()) return Promise.resolve(false);
+    // play() sets paused=false before decoding begins. Neither a pending play
+    // nor a buffering track should be re-issued on touchend/click/shot.
+    if (musicRequest) return musicRequest;
+    if (!music.paused && !music.ended) return READY;
+    clearMusicRecovery();
+    const track = music;
     const seq = ++musicSequence;
     musicState = 'loading';
     try {
       // Do not await before this call; Safari associates it with the current gesture.
-      return Promise.resolve(music.play()).then(() => {
-        if (seq !== musicSequence) return false;
-        musicState = 'playing';
-        return true;
+      const request = Promise.resolve(track.play()).then(() => {
+        if (seq !== musicSequence) {
+          if (!wantsMusic()) track.pause();
+          return false;
+        }
+        musicStarted = true;
+        musicState = track.paused ? 'paused' : 'playing';
+        return !track.paused;
       }).catch((error) => {
         if (seq === musicSequence) musicState = failure(error);
         return false;
+      }).finally(() => {
+        if (musicRequest === request) musicRequest = null;
       });
+      musicRequest = request;
+      return request;
     } catch (error) {
       musicState = failure(error);
       return Promise.resolve(false);
@@ -278,10 +330,8 @@ export function createMediaAudio({
   function unlock(test = false) {
     if (!enabled || page?.hidden) return Promise.resolve(false);
     const now = Date.now();
-    if (!test && unlocked && primed && (!musicOn || (musicState === 'playing' && !music?.paused))) {
-      courtAudio?.prime();
-      return READY;
-    }
+    if (!test && unlocked && primed && courtWarmupRequested
+      && (!musicOn || musicRequest || (!music?.paused && !music?.ended))) return musicRequest || READY;
     // The same interaction may arrive as touchend, click and a gameplay call.
     if (!test && unlockPending && now - lastUnlockAt < 180
       && (soundState === 'loading' || musicState === 'loading')) return unlockPending;
@@ -300,8 +350,11 @@ export function createMediaAudio({
     if (test) clearPendingImpacts();
     const effect = test ? playCue('test')
       : !primed && soundState !== 'loading' ? playCue(null, true) : Promise.resolve(primed);
-    const track = startMusic(true);
-    courtAudio?.prime();
+    const track = startMusic();
+    if (!courtWarmupRequested || test) {
+      courtWarmupRequested = true;
+      courtAudio?.prime();
+    }
     if (test) return effect;
     unlockPending = Promise.all([effect, track]).then(([a, b]) => a || b);
     return unlockPending;
@@ -354,5 +407,6 @@ export function createMediaAudio({
     },
   };
 }
+
 
 

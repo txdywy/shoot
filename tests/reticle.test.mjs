@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimOffset, aimCorrection, jumpCharge, fallFraction, hoopProjection, PEAK_DELAY } from '../public/js/control.js';
-import { RIM_R, RIM_H, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue } from '../public/js/shot.js';
+import { aimDrag, aimCorrection, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight } from '../public/js/control.js';
+import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue } from '../public/js/shot.js';
 import { SHOOTERS } from '../public/js/shooters.js';
 import { buildSpots } from '../public/js/contest.js';
 
@@ -10,25 +10,45 @@ test('two-axis correction corresponds to the projected size of the physical rim'
     const spot = hoopProjection(2.8, 7.5, 2.95, RIM_H, RIM_R, focal, height);
     assert.ok(spot.y < height/2 && spot.y > height/2 - 20);
     assert.ok(spot.radius > 10 && spot.radius < 30);
-    const x = 1.3, y = -0.66;
-    assert.ok(Math.abs(aimOffset(x, -x*spot.radius/0.88, spot.radius)) < 1e-9);
-    assert.ok(Math.abs(aimOffset(y, -y*spot.radius/0.88, spot.radius)) < 1e-9);
+    assert.equal(aimDrag(spot.y, 440, 440, height), spot.y);
+    assert.equal(aimDrag(spot.y, 440, 0, height), 0);
+    assert.equal(aimDrag(spot.y, 440, height, height), height);
   }
+  assert.equal(aimDrag(140, 310, 320, 320), 320);
+  assert.equal(aimDrag(140, 310, 330, 320), 500, 'pointer capture can continue past the view');
   assert.ok(aimCorrection(0, -1, .04, true) < 0);
   assert.ok(aimCorrection(0, 1, .04, true) > 0);
 });
 
 test('power visits the same green band on rise and descent before expiring at landing', () => {
-  const ideal = .94, peak = ideal / PEAK_DELAY, land = 1.28;
-  const green = jumpCharge(ideal,peak,land);
-  const second = peak+(1-green)*(land-peak);
-  assert.equal(jumpCharge(0,peak,land),0);
-  assert.equal(jumpCharge(peak,peak,land),1);
-  assert.ok(Math.abs(jumpCharge(second,peak,land)-green)<1e-9);
-  assert.ok(second > peak && second < land);
-  assert.ok(fallFraction(second,peak,land)>0);
-  assert.equal(jumpCharge(land,peak,land),0);
-  assert.equal(jumpCharge(1.6,peak,land),0);
+  const positions = new Set();
+  for (const player of SHOOTERS) {
+    const ideal = holdForValue(player.target, player.fill * 1.55);
+    const plan = releasePlan(player,ideal,player.motion.jump,G);
+    const {peak,land} = plan;
+    const green = jumpCharge(ideal,plan);
+    positions.add(green);
+    assert.equal(green,player.sweetPower);
+    const second = peak+(1-green)*(land-peak);
+    assert.equal(jumpCharge(0,plan),0);
+    assert.equal(jumpCharge(peak,plan),1);
+    assert.ok(Math.abs(jumpCharge(second,plan)-green)<1e-9);
+    assert.ok(Math.abs(risingTimeAtPower(jumpCharge(second,plan),plan) - ideal)<1e-9);
+    assert.ok(second > peak && second < land);
+    assert.ok(fallFraction(second,peak,land)>0);
+    assert.equal(jumpCharge(land,plan),0);
+    assert.equal(jumpCharge(1.6,plan),0);
+    assert.ok(plan.takeoff<ideal&&plan.liftTime<plan.tUp);
+    assert.ok(idealJumpHeight(player,player.motion.jump)>0);
+    for (const pct of [.12,.55,.68,.82,.92,.99]) {
+      assert.ok(Math.abs(jumpCharge(risingTimeAtPower(pct, plan), plan) - pct)<1e-9);
+    }
+  }
+  assert.equal(positions.size,SHOOTERS.length);
+  const [curry,lebron,dirk]=['curry','lebron','dirk'].map(id=>SHOOTERS.find(s=>s.id===id));
+  assert.ok(curry.sweetPower<lebron.sweetPower && lebron.sweetPower<dirk.sweetPower);
+  assert.ok(curry.release<lebron.release && lebron.release<dirk.release);
+  assert.ok(curry.fill<lebron.fill && lebron.fill<dirk.fill);
 });
 
 const calm = {power:0,side:0};
@@ -74,4 +94,21 @@ test('at the same power descending trades reach and accuracy but can still score
   const second=trace(s,spot,0,0,.08,late);
   assert.ok(second.point.depth < normal.point.depth);
   assert.ok(second.made, JSON.stringify(second));
+});
+
+test('aim beyond either side of the backboard stays free and sends the ball outside', () => {
+  const s = SHOOTERS[0];
+  for (const spot of buildSpots(2)) {
+    const from = releasePoint(spotPosition(spot), s);
+    const mid=reticleTarget(from,0,0);
+    for(const sign of [-1,1]){
+      const wide = reticleTarget(from,sign*12,0);
+      const wider = reticleTarget(from,sign*20,0);
+      assert.ok(Math.hypot(wider.x-mid.x,wider.z-mid.z)>4.3);
+      assert.ok(Math.hypot(wide.x-mid.x,wide.z-mid.z)>2.6);
+      const shot = trace(s, spot,sign*12,0);
+      assert.notEqual(shot.made,true);
+      assert.ok(sign*shot.point.side>2, JSON.stringify(shot));
+    }
+  }
 });

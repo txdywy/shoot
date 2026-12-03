@@ -177,14 +177,15 @@ async function run(viewport, label) {
       g.holdStart -= g.motion.plan.peak + 0.01;
       send('pointerup', {...finger, pointerId: 2, isPrimary: false});
       const ignoredSecondFinger = g.holding;
-      send('pointermove', {...finger, clientX: 120, clientY: 350});
-      const bothAxes = g.aimX < origin[0] && g.aimY < origin[1];
+      send('pointermove', {...finger, clientX: innerWidth-4, clientY: innerHeight-4});
+      const bothAxes = g.aimX > origin[0] && g.aimY < origin[1];
+      const noRimClamp = g.aimX > 4 && g.aimY < -4 && g.holding;
       send('pointercancel', finger);
-      return {started, charging, reticleShown, ignoredSecondFinger, bothAxes,
+      return {started, charging, reticleShown, ignoredSecondFinger, bothAxes, noRimClamp,
         preservedBias: g.biasSample === first, attempts: g.round.attempts, holding: g.holding};
     });
     assert.deepEqual(sequence, {started: true, charging: true, reticleShown: true,
-      ignoredSecondFinger: true, bothAxes: true, preservedBias: true, attempts: 0, holding: false});
+      ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, preservedBias: true, attempts: 0, holding: false});
   }
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
@@ -228,8 +229,11 @@ async function run(viewport, label) {
   assert.ok(await page.locator('#staminaBar').evaluate(el => el.value < 100));
 
   if (viewport.hasTouch) {
-    const descending = await page.evaluate(() => {
+    const descending = await page.evaluate(async () => {
       const {game:g} = window.__shoot.app;
+      const {camera} = window.__shoot.world;
+      const {hoopProjection,jumpCharge} = await import('/js/control.js');
+      const {RIM_R,RIM_H} = await import('/js/shot.js');
       const touch = document.getElementById('touch');
       const send = (type,x,y) => touch.dispatchEvent(new PointerEvent(type,{
         bubbles:true,cancelable:true,button:0,pointerType:'touch',pointerId:4,clientX:x,clientY:y,isPrimary:true,
@@ -237,10 +241,21 @@ async function run(viewport, label) {
       send('pointerdown', 150, 330);
       const {peak,land} = g.motion.plan;
       g.holdStart -= peak + (land - peak) * 0.08;
-      const x = 150 - g.aimX0 * g.pointerScale / 0.88;
-      const y = 330 + g.aimY0 * g.pointerScale / 0.88;
+      const p = camera.position;
+      const spot = hoopProjection(p.y,Math.hypot(p.x,p.z),2.95,RIM_H,RIM_R,
+        innerHeight * camera.projectionMatrix.elements[5] / 2,innerHeight);
+      const ix = innerWidth/2, iy = spot.y;
+      const solve = (start, origin, desired, max) => {
+        const dx=desired-start;
+        return origin + dx*(dx>0 ? max-origin : origin)/(dx>0 ? max-start : start);
+      };
+      const x = solve(ix+g.aimX0*spot.radius,150,ix,innerWidth);
+      const y = solve(iy-g.aimY0*spot.radius,330,iy,innerHeight);
       send('pointerup',x,y);
       const f = g.flying.at(-1);
+      const sweet = Number.parseFloat(document.getElementById('meterPerfect').style.bottom)+.65;
+      if (!Number.isFinite(sweet)) throw new Error('missing sweet marker');
+      if (Math.abs(sweet-jumpCharge(g.motion.plan.ideal,g.motion.plan)*100)>.01) throw new Error('sweet marker is not tied to release');
       return { launched: f?.fall > 0, adjusted: Math.hypot(f.aimX,f.aimY) < 0.08,
         attempts: g.round.attempts, hint: document.getElementById('feedback').textContent };
     });
