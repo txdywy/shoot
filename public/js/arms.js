@@ -326,6 +326,13 @@ export function createArms(camera) {
     if (st.mode !== 'follow') st.mode = 'down';
   }
 
+  // 离开比赛：立刻收起，不等动画
+  function reset() {
+    st.mode = 'down';
+    shown = 0;
+    root.visible = false;
+  }
+
   // 两段骨骼 IK：肩 S、目标 T、骨长 a b、肘部朝 pole 方向弯
   function solve(a, la, lb, poleDir) {
     const d0 = tmp.subVectors(a.W, a.S);
@@ -452,5 +459,5 @@ export function createArms(camera) {
 
   // 出手后的随球动作还没做完
   const busy = () => st.mode === 'follow' && st.t < 0.14 + Math.min(form.follow, 0.22);
-  return { root, setShooter, hold, release, hide, update, busy, form: () => form };
+  return { root, setShooter, hold, release, hide, reset, update, busy, form: () => form };
 }

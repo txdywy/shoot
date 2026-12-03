@@ -683,6 +683,7 @@ function stopGame() {
   }
   app.game = null;
   world.handBall.visible = false;
+  world.arms.reset();
   $('meter').classList.remove('show');
   $('countdown').innerHTML = '';
 }
