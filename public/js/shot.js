@@ -39,7 +39,7 @@ export function spotPosition(spot) {
 
 // ---------- 力度条 ----------
 // 按住后力度条按 v(τ) = (τ / fill)^EASE 上升，越接近出手越快，像真实投篮的发力。
-// 超过顶点继续冲到 OVER 自动出手（出手太晚）。
+// 达到 OVER 即超时，输入层会换球而不是自动出手。
 export const EASE = 1.25;
 export const OVER = 1.12;
 export const DIFFICULTY = { easy: 1.45, normal: 1.0, hard: 0.7 };
@@ -193,10 +193,10 @@ function flightReach(from, dirX, dirZ, speed, th, targetY) {
 
 // 从出手点打到瞄准点（篮筐中心沿出手方向往后 AIM_BACK），给定出手角度，
 // 考虑空气阻力和后旋，用二分法求出手速度
-export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
+export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }, target = null) {
   const l0 = Math.hypot(from.x, from.z) || 1;
-  const tx = (-from.x / l0) * AIM_BACK;
-  const tz = (-from.z / l0) * AIM_BACK;
+  const tx = target?.x ?? (-from.x / l0) * AIM_BACK;
+  const tz = target?.z ?? (-from.z / l0) * AIM_BACK;
   let dx = tx - from.x;
   let dz = tz - from.z;
   const d = Math.hypot(dx, dz);
@@ -205,7 +205,7 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
   const th = (arcDeg * Math.PI) / 180;
   let lo = 2;
   let hi = 25;
-  for (let i = 0; i < 24; i += 1) {
+  for (let i = 0, steps = target ? 14 : 24; i < steps; i += 1) {
     const mid = (lo + hi) / 2;
     if (flightReach(from, ux, uz, mid, th, RIM_H) < d) lo = mid;
     else hi = mid;
@@ -219,14 +219,32 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
   return { x: dx * vh, y: v * Math.sin(th), z: dz * vh };
 }
 
-// Camera-relative aim: positive is right on screen, across every rack.
-export function launchAimedShot(from, arcDeg, errors, lateral = 0) {
-  // Yaw accounts for the small initial aim error; vertical-axis spin bends the
-  // flight further in the same direction via the existing Magnus force.
-  const velocity = launchVelocity(from, arcDeg, { ...errors, side: errors.side - 1.65 * lateral });
+// Convert offsets in projected rim radii to a landing point in meters.
+export function reticleTarget(from, x, y, fall = 0) {
+  const distance = Math.hypot(from.x, from.z) || 1;
+  const dx = -from.x / distance;
+  const dz = -from.z / distance;
+  const side = x * RIM_R * (0.54 + 0.28 * fall);
+  const forward = AIM_BACK + y * RIM_R * (0.9 + 0.37 * fall);
+  return { x: dx * forward - dz * side, z: dz * forward + dx * side };
+}
+
+export function launchReticleShot(from, arc, errors, x, y, fall) {
+  const velocity = launchVelocity(from, arc, errors, reticleTarget(from, x, y, fall));
   const spin = backspinFor(velocity);
-  if (lateral) spin.y = -1.70 * lateral;
+  spin.y = -0.35 * x;
   return { velocity, spin };
+}
+
+export function jumpReleaseErrors(judge, shooter, fall, rng = Math.random) {
+  const errors = releaseErrors(judge, shooter, rng);
+  // The same displayed power is less effective on descent. It can still
+  // be compensated for with slightly higher power, especially near apex.
+  if (fall > 0) {
+    errors.power -= 0.006 + 0.024 * fall;
+    errors.side += (rng() * 2 - 1) * (0.16 + 0.4 * fall) * shooter.noise;
+  }
+  return errors;
 }
 
 // ---------- 飞行模拟 ----------

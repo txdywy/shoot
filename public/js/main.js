@@ -5,10 +5,10 @@ import {
   makeRng, simulateRound, totalBalls,
 } from './contest.js';
 import {
-  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchAimedShot, G, BALL_R,
+  holdForValue, judgeRelease, jumpReleaseErrors, launchReticleShot, G, BALL_R, RIM_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
-import { staminaAt, shotControl, aimAt, aimResidual, dragShift, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, AIM_SEC, beginGesture, updateGesture, chargeElapsed, chargeDeadline, keyboardAimShift } from './control.js';
+import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, PEAK_DELAY, jumpCharge, fallFraction, aimOffset, aimCorrection, hoopProjection } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
@@ -54,16 +54,22 @@ try {
 const { THREE, camera } = world;
 const HOOP_LOOK = new THREE.Vector3(0, 2.95, 0);
 
-let aimViewportWidth = window.innerWidth;
+let viewportW = window.innerWidth;
+let viewportH = window.innerHeight;
+let focalY;
+const reticle = $('reticle');
+const meter = $('meter');
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  aimViewportWidth = w;
+  viewportW = w;
+  viewportH = h;
   world.resize(w, h);
+  focalY = h / (2 * Math.tan(camera.fov * Math.PI / 360));
+  cancelHold(app.game);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-resize();
 
 // ---------- 屏幕切换 ----------
 const SCREENS = ['loading', 'home', 'rules', 'select', 'money', 'board', 'pause', 'roundEnd'];
@@ -90,6 +96,7 @@ const app = {
   contest: null,
   game: null, // 当前这一轮
 };
+resize();
 world.arms.setShooter(app.shooter);
 
 // ---------- 首页 ----------
@@ -182,7 +189,7 @@ document.addEventListener('click', (e) => {
     goHome();
   } else if (a === 'end-next') {
     afterRound();
-  } else if (a === 'board-next') {
+  } else if (a === 'board-start' || a === 'board-next') {
     boardNext();
   }
 });
@@ -317,6 +324,11 @@ function showBoard(kind) {
   const c = app.contest;
   const list = $('boardList');
   const btns = $('boardBtns');
+  const start = $('boardStart');
+  start.hidden = true;
+  btns.innerHTML = '';
+  boardAction = null;
+  const setStart = (label) => { start.textContent = label; start.hidden = false; };
   showHud(false);
   app.screen = 'board';
   let html = '';
@@ -327,7 +339,7 @@ function showBoard(kind) {
     c.field.forEach((f) => {
       html += entryRow(f, null, { waitText: f.me ? '马上出场' : '待出场' });
     });
-    btns.innerHTML = '<button class="btn primary" data-action="board-next">上场投篮</button>';
+    setStart('开始比赛');
     boardAction = () => playRound('qualifying', ROUND_SECONDS);
   } else if (kind === 'r1') {
     const entries = c.field.map((f) => ({ ...f, score: f.r1 }));
@@ -343,7 +355,7 @@ function showBoard(kind) {
     if (q.tie && q.tie.players.some((x) => x.me)) {
       $('boardTitle').textContent = '第三名同分，加赛！';
       $('boardSub').textContent = `${q.tie.players.length} 人同为 ${q.tie.score} 分，争 ${q.tie.spots} 个决赛名额，加赛 30 秒。`;
-      btns.innerHTML = '<button class="btn primary" data-action="board-next">开始加赛</button>';
+      setStart('开始加赛');
       boardAction = () => playRound('tiebreak', TIEBREAK_SECONDS.qualifying);
     } else if (inFinal(me)) {
       $('boardTitle').textContent = '你进决赛了！';
@@ -381,7 +393,7 @@ function showBoard(kind) {
     order.forEach((e, i) => {
       html += entryRow(e, i < myIdx ? e.r2 : null, { place: i + 1, waitText: e.me ? '轮到你' : '待出场' });
     });
-    btns.innerHTML = '<button class="btn primary" data-action="board-next">上场投篮</button>';
+    setStart('开始决赛');
     boardAction = () => playRound('final', ROUND_SECONDS, leader);
   } else if (kind === 'final') {
     const order = c.finalOrder || finalOrder(c.finalists);
@@ -397,7 +409,7 @@ function showBoard(kind) {
     if (res.tie && res.tie.some((x) => x.me) && !c.finalTieDone) {
       $('boardTitle').textContent = '冠军同分，加赛 60 秒！';
       $('boardSub').textContent = '决赛平分要加赛，分高的拿冠军。';
-      btns.innerHTML = '<button class="btn primary" data-action="board-next">开始加赛</button>';
+      setStart('开始加赛');
       boardAction = () => playRound('finalTie', TIEBREAK_SECONDS.final);
     } else {
       let winner = res.winner;
@@ -583,14 +595,17 @@ function eyeFor(spot) {
 // 真实的跳投：接球 → 下蹲蓄力（球落到胸前）→ 蹬地起跳，球举到额头上方 → 在跳到最高点附近出手 → 落地。
 // 起跳时机按“理想出手时间正好是跳到最高点”来算，所以看着镜头升到顶再松手就是最准的节奏。
 const DEFAULT_MOTION = { dip: 0.06, jump: 0.2, fade: 0 };
+const DESCENT_SCALE = 1.35;
 function motionOf(s) {
   return s.motion || DEFAULT_MOTION;
 }
 function motionPlan(s, fill = s.fill, jumpScale = 1) {
   const base = motionOf(s);
   const m = { ...base, jump: base.jump * jumpScale };
-  const target = holdForValue(s.target, fill);
-  return { ...m, target, ...jumpTiming(target, m.jump, G) };
+  const ideal = holdForValue(s.target, fill);
+  const peak = ideal / PEAK_DELAY;
+  const jump = jumpTiming(peak, m.jump, G);
+  return { ...m, ideal, peak, land: peak + jump.tUp * DESCENT_SCALE, ...jump };
 }
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -613,15 +628,17 @@ function motionAt(plan, t, rel) {
     lift = 0.25 * smooth(p);
     return { dy, back, lift, dip, done: false };
   }
-  const ta = t - plan.takeoff;
-  if (ta < plan.air) {
+  const airElapsed = t - plan.takeoff;
+  const ta = airElapsed <= plan.tUp ? airElapsed : plan.tUp + (airElapsed - plan.tUp) / DESCENT_SCALE;
+  if (t < plan.land) {
     dy = plan.v0 * ta - 0.5 * G * ta * ta;
     back = plan.fade * smooth(ta / plan.air);
     lift = 0.25 + 0.75 * smooth(ta / plan.tUp);
+    if (rel === null && ta > plan.tUp) lift -= 0.65 * smooth((ta - plan.tUp) / plan.tUp);
     return { dy, back, lift, dip: 0, done: false };
   }
   // 落地缓冲
-  const tl = ta - plan.air;
+  const tl = t - plan.land;
   const land = Math.min(0.06, 0.03 + plan.jump * 0.1);
   dy = -land * Math.sin(Math.PI * Math.min(1, tl / 0.22));
   back = plan.fade * Math.max(0, 1 - tl / 0.5);
@@ -897,8 +914,8 @@ function updateHint() {
   const hint = $('hintBar');
   const show = !settings.hintSeen && app.game && app.game.started;
   if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
-    ? '按住先拖回中间；锁定后等力度进绿区，再松手'
-    : '按住空格，先用 ← / → 校准；锁定后等绿区松手';
+    ? '按住蓄力 · 拖准星对准篮筐 · 绿区松手'
+    : '按住空格蓄力 · 方向键对准篮筐 · 绿区松手';
   hint.classList.toggle('show', !!show);
 }
 
@@ -947,8 +964,8 @@ function layoutMeter(g) {
   const s = app.shooter;
   const ctx = g.shotContext;
   const zone = zoneFor(s, ctx);
-  const targetSec = holdForValue(s.target, ctx.fill);
-  const toPct = (sec) => Math.min(100, (meterValue(sec, ctx.fill) / 1.12) * 100);
+  const { ideal: targetSec, peak, land } = g.motion.plan;
+  const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(peak, sec)), peak, land);
   const lo = toPct(targetSec - zone / 2000);
   const hi = toPct(targetSec + zone / 2000);
   const band = s.trait.type === 'pure' ? 0.34 : 0.26;
@@ -1002,46 +1019,36 @@ function setPortrait(g, mood) {
   }
 }
 
-const aimValue = (g) => aimAt(g.control.sway, g.aimShift);
-function updateAim(g, force = false) {
-  const aim = aimValue(g);
-  const rounded = Math.round(aim * 100);
-  const centered = aimResidual(aim, g.control.aimCenter) === 0;
-  if (!force && g.lastAim === rounded && g.lastAimCentered === centered) return;
-  g.lastAim = rounded;
-  g.lastAimCentered = centered;
-  const panel = $('aimMeter');
-  const zone = force ? panel.querySelector('.aim-track i') : null;
-  if (zone) {
-    const half = (g.control.aimCenter * 100) / 2.2;
-    zone.style.width = `${2 * half}%`;
-    zone.style.marginLeft = `${-half}%`;
+function projectReticle() {
+  const p = camera.position;
+  return hoopProjection(p.y, Math.hypot(p.x, p.z), HOOP_LOOK.y, RIM_H, RIM_R, focalY, viewportH);
+}
+
+function showReticle(g, spot) {
+  const x = Math.round(viewportW / 2 + g.aimX * spot.radius);
+  const y = Math.round(spot.y - g.aimY * spot.radius);
+  if (x !== g.reticleX || y !== g.reticleY || !reticle.classList.contains('show')) {
+    g.reticleX = x;
+    g.reticleY = y;
+    reticle.style.transform = `translate3d(${x}px,${y}px,0)`;
   }
-  panel.style.setProperty('--aim-pos', `${50 + rounded / 2.2}%`);
-  panel.dataset.centered = String(centered);
-  panel.dataset.correction = centered ? '已对准 · 等锁定' : aim < 0 ? '向右微调 →' : '← 向左微调';
+  const centered = Math.hypot(g.aimX, g.aimY) <= g.control.aimTolerance;
+  if (g.reticleCentered !== centered || !reticle.classList.contains('show')) {
+    g.reticleCentered = centered;
+    reticle.classList.toggle('centered', centered);
+  }
 }
 
+const AIM_KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 function advanceKeyAim(g, at) {
-  if (!g.aimKey || g.gesture.lockedAim !== null) return;
-  const until = Math.min(at, g.gesture.chargeAt);
-  if (until <= g.aimKeyAt) return;
-  g.aimShift = keyboardAimShift(g.control.sway, g.aimShift, g.aimKey === 'ArrowLeft' ? -1 : 1, until - g.aimKeyAt);
-  g.aimKeyAt = until;
-  updateAim(g);
-}
-
-function advanceGesture(g, at) {
-  advanceKeyAim(g, at);
-  if (!updateGesture(g.gesture, at, aimValue(g))) return;
-  g.aimKey = null;
-  const panel = $('aimMeter');
-  panel.style.setProperty('--aim-progress', '1');
-  panel.dataset.phase = 'charge';
-  panel.dataset.correction = '方向已锁定 · 绿区松手';
-  $('meter').dataset.phase = 'charge';
-  g.motion = { start: g.gesture.chargeAt, rel: null, plan: motionPlan(app.shooter, g.control.fill, g.control.jumpScale) };
-  vibrate(8);
+  if (!g.aimKeys?.size || at <= g.aimKeyAt) return;
+  const dt = at - g.aimKeyAt;
+  for (const key of g.aimKeys) {
+    const [x, y] = AIM_KEYS[key];
+    g.aimX = aimCorrection(g.aimX, x, dt);
+    g.aimY = aimCorrection(g.aimY, y, dt);
+  }
+  g.aimKeyAt = at;
 }
 
 function canShoot(g, at = now()) {
@@ -1062,18 +1069,16 @@ function startHold(at = now()) {
   g.control = shotControl(s, getStamina(g), drawBias(g),
     settings.difficulty, g.kind === 'practice');
   g.shotContext = { ...currentContext(g), ...g.control };
-  g.aimShift = 0;
-  g.aimKey = null;
-  g.gesture = beginGesture(at);
-  g.motion = null;
+  g.aimX0 = g.aimX = g.control.sway * 2.05;
+  g.aimY0 = g.aimY = g.control.driftY;
+  g.aimKeys?.clear();
+  g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
   layoutMeter(g);
-  $('meter').dataset.phase = 'aim';
-  const panel = $('aimMeter');
-  panel.dataset.phase = 'aim';
-  panel.style.setProperty('--aim-progress', '0');
-  g.lastAimProgress = 0;
-  panel.classList.add('show');
-  updateAim(g, true);
+  meter.dataset.phase = 'rise';
+  const spot = projectReticle();
+  g.pointerScale = Math.max(7, spot.radius);
+  showReticle(g, spot);
+  reticle.classList.add('show');
   sfx.gather();
   if (!settings.hintSeen) {
     settings.hintSeen = true;
@@ -1087,9 +1092,9 @@ function clearInput(g) {
   const pointer = g.pointer;
   g.pointer = null;
   g.key = null;
-  g.aimKey = null;
+  g.aimKeys?.clear();
   if (pointer !== null && touchEl.hasPointerCapture?.(pointer)) touchEl.releasePointerCapture(pointer);
-  $('aimMeter').classList.remove('show');
+  reticle.classList.remove('show');
 }
 
 function cancelHold(g) {
@@ -1104,14 +1109,8 @@ function endHold(g, at = now()) {
   if (!g?.holding || settleTimeout(g, at)) return;
   syncRoundTime(g, at);
   if (!g.holding || g.over) return;
-  const elapsed = chargeElapsed(g.gesture, at);
-  if (!elapsed) {
-    cancelHold(g);
-    feedback('先校准方向，再等力度', 'bad');
-    return;
-  }
-  advanceGesture(g, at);
-  shoot(g, elapsed);
+  advanceKeyAim(g, at);
+  shoot(g, Math.max(0, at - g.holdStart));
 }
 
 function eventSec(e) {
@@ -1127,19 +1126,16 @@ touchEl.addEventListener('pointerdown', (e) => {
   const g = app.game;
   g.pointer = e.pointerId;
   g.pointerX = e.clientX;
-  g.pointerWidth = aimViewportWidth;
+  g.pointerY = e.clientY;
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
-function moveAim(g, x, at) {
-  if (g.gesture.lockedAim !== null) return;
-  if (at >= g.gesture.chargeAt) { advanceGesture(g, at); return; }
-  const shift = dragShift(x - g.pointerX, g.pointerWidth);
-  g.aimShift = shift;
-  updateAim(g);
+function moveAim(g, x, y) {
+  g.aimX = aimOffset(g.aimX0, x - g.pointerX, g.pointerScale);
+  g.aimY = aimOffset(g.aimY0, g.pointerY - y, g.pointerScale);
 }
 touchEl.addEventListener('pointermove', (e) => {
   const g = app.game;
-  if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX, eventSec(e));
+  if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX, e.clientY);
 });
 touchEl.addEventListener('pointerup', (e) => {
   if (e.isTrusted) unlockAudio();
@@ -1147,7 +1143,7 @@ touchEl.addEventListener('pointerup', (e) => {
   if (!g?.holding || g.pointer !== e.pointerId) return;
   e.preventDefault();
   const at = eventSec(e);
-  moveAim(g, e.clientX, at);
+  moveAim(g, e.clientX, e.clientY);
   endHold(g, at);
 });
 for (const event of ['pointercancel', 'lostpointercapture']) {
@@ -1169,15 +1165,16 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' || e.code === 'Enter') {
     e.preventDefault();
     if (!e.repeat && startHold(eventSec(e))) g.key = e.code;
-  } else if (g.holding && g.key && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+  } else if (g.holding && g.key && Object.hasOwn(AIM_KEYS, e.code)) {
     e.preventDefault();
+    if (e.repeat) return;
     const at = eventSec(e);
-    advanceGesture(g, at);
-    if (g.gesture.lockedAim !== null || e.repeat) return;
-    g.aimKey = e.code;
+    advanceKeyAim(g, at);
+    (g.aimKeys ??= new Set()).add(e.code);
     g.aimKeyAt = at;
-    g.aimShift = keyboardAimShift(g.control.sway, g.aimShift, e.code === 'ArrowLeft' ? -1 : 1, 0, true);
-    updateAim(g);
+    const [x, y] = AIM_KEYS[e.code];
+    g.aimX = aimCorrection(g.aimX, x, 0, true);
+    g.aimY = aimCorrection(g.aimY, y, 0, true);
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -1187,10 +1184,10 @@ window.addEventListener('keyup', (e) => {
   if (g.key === e.code) {
     e.preventDefault();
     endHold(g, at);
-  } else if (g.aimKey === e.code) {
+  } else if (g.aimKeys?.has(e.code)) {
     e.preventDefault();
-    advanceGesture(g, at);
-    g.aimKey = null;
+    advanceKeyAim(g, at);
+    g.aimKeys.delete(e.code);
   }
 });
 window.addEventListener('blur', () => cancelHold(app.game));
@@ -1206,11 +1203,16 @@ function shoot(g, hold) {
   world.arms.release();
   const s = app.shooter;
   const ctx = g.shotContext;
-  const judge = judgeRelease(hold, s, ctx);
-  const err = releaseErrors(judge, s);
-  const aim = aimResidual(g.gesture.lockedAim, g.control.aimCenter);
-  const centered = aim === 0;
-  const perfect = judge.grade === 'perfect' && centered;
+  const plan = g.motion.plan;
+  const fall = fallFraction(hold, plan.peak, plan.land);
+  // Map displayed power on descent to its equivalent rise time, then apply
+  // the separate landing penalty so the green zone works on both passes.
+  const timingHold = fall ? plan.peak * jumpCharge(hold, plan.peak, plan.land) ** 0.8 : hold;
+  const judge = judgeRelease(timingHold, s, ctx);
+  const err = jumpReleaseErrors(judge, s, fall);
+  const offset = Math.hypot(g.aimX, g.aimY);
+  const centered = offset <= g.control.aimTolerance;
+  const perfect = judge.grade === 'perfect' && centered && !fall;
   // 用真实松手时间计算手和镜头的位置，避免低帧率时取到上一帧的出手高度。
   const pose = motionAt(g.motion.plan, hold, null);
   const hp = handPose();
@@ -1219,30 +1221,32 @@ function shoot(g, hold) {
   camera.updateMatrixWorld(true);
   camera.localToWorld(tmpV);
   const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
-  const { velocity, spin } = launchAimedShot(from, s.arc, err, aim);
+  const { velocity, spin } = launchReticleShot(from, s.arc, err, g.aimX, g.aimY, fall);
   const ballType = ctx.ballType;
   const shot = takeHeldBall(g);
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.flying.push({ slot, shot, aim, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  g.flying.push({ slot, shot, aimX: g.aimX, aimY: g.aimY, fall, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
 
   // 力度条反馈
-  const m = $('meter');
-  const pct = Math.min(100, (meterValue(hold, ctx.fill) / 1.12) * 100);
+  const m = meter;
+  const pct = 100 * jumpCharge(hold, plan.peak, plan.land);
+  m.dataset.phase = fall ? 'fall' : 'rise';
   setMeterFill(pct);
   const mark = $('meterMark');
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
-  const cls = perfect ? 'perfect' : centered && judge.grade === 'good' ? 'good' : 'bad';
+  const cls = perfect ? 'perfect' : centered && ['perfect','good'].includes(judge.grade) ? 'good' : 'bad';
   m.classList.add(cls);
   setTimeout(() => {
     if (app.game === g && !g.holding) m.classList.remove('show');
   }, 450);
-  const aimLabel = aim !== 0 ? (aim < 0 ? ' · 偏左' : ' · 偏右') : '';
-  feedback((judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade]) + aimLabel, cls);
+  const aimLabel = centered ? '' : ' · 准星偏离';
+  const label = fall ? '下落出手' : judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade];
+  feedback(label + aimLabel, cls);
   sfx.release(perfect);
   vibrate(perfect ? 18 : 8);
 
@@ -1267,7 +1271,7 @@ function takeHeldBall(g) {
 
 function settleTimeout(g, at) {
   if (!g?.holding) return false;
-  const deadline = chargeDeadline(g.gesture, overTime(g.control.fill));
+  const deadline = g.holdStart + g.motion.plan.land;
   if (at < deadline) return false;
   // Unblock ordering even if a lagged frame crosses both clocks at once.
   // A ball whose charge expired first is a miss; after the game buzzer it is unattempted.
@@ -1278,8 +1282,7 @@ function settleTimeout(g, at) {
   world.arms.hide();
   const shot = takeHeldBall(g);
   resolveShot(g, { shot, phys: { made: false }, timeout: true });
-  setMeterFill(100);
-  const meter = $('meter');
+  setMeterFill(0);
   meter.classList.add('show', 'bad');
   meter.dataset.phase = 'timeout';
   setTimeout(() => {
@@ -1563,24 +1566,17 @@ function stepGame(g, dt) {
   const hb = world.handBall;
   const hp = handPose();
   let mo = null;
-  if (g.holding) {
-    advanceGesture(g, at);
-    if (g.gesture.lockedAim === null) {
-      const progress = Math.round(Math.max(0, Math.min(1, (at - g.holdStart) / AIM_SEC)) * 1000);
-      if (g.lastAimProgress !== progress) {
-        g.lastAimProgress = progress;
-        $('aimMeter').style.setProperty('--aim-progress', String(progress / 1000));
-      }
-    }
-  }
+  if (g.holding) advanceKeyAim(g, at);
   if (g.motion) {
     mo = motionAt(g.motion.plan, at - g.motion.start, g.motion.rel);
     if (mo.done && !g.holding) g.motion = null;
   }
   if (g.holding) {
-    const hold = chargeElapsed(g.gesture, at);
-    const v = meterValue(hold, g.control.fill);
-    setMeterFill(Math.min(100, (v / 1.12) * 100));
+    const { peak, land } = g.motion.plan;
+    const hold = Math.max(0, at - g.holdStart);
+    const phase = hold >= peak ? 'fall' : 'rise';
+    if (meter.dataset.phase !== phase) meter.dataset.phase = phase;
+    setMeterFill(100 * jumpCharge(hold, peak, land));
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
     hb.visible = true;
@@ -1603,6 +1599,7 @@ function stepGame(g, dt) {
   world.armPose.hp = hp;
   world.armPose.d = HAND_D;
   placeCamera(motionCamera(camTmp, g.camPos, mo, stepBob));
+  if (g.holding) showReticle(g, projectReticle());
 
   // 飞行的球：固定步长物理
   for (let i = g.flying.length - 1; i >= 0; i -= 1) {

@@ -10,6 +10,7 @@ function fixture({ standalone = false } = {}) {
   const nav = { audioSession: { set type(value) { writes.push(value); }, get type() { return writes[writes.length - 1]; } } };
   class AudioElement extends EventTarget {
     paused = true;
+    readyState = 4;
     currentTime = 0;
     requests = [];
     constructor() { super(); nodes.push(this); }
@@ -236,15 +237,15 @@ async function startedCourt() {
   return { f, sprite, clips };
 }
 
-test('fixed files start from zero, play board/floor/rim/net concurrently, and prove media time past silence', async () => {
+test('fixed files start at prepared cues, play board/floor/rim/net concurrently, and prove media time past silence', async () => {
   const { f, sprite, clips } = await startedCourt();
   assert.deepEqual(clips.map((clip) => clip.src), ['board', 'floor', 'rim', 'net'].map((name) => '/audio/court-' + name + '-v1.mp3'));
   const keys = ['board', 'bounce', 'rim', 'swish'];
   const plays = keys.map((key) => f.audio.play(key));
-  for (const clip of clips) {
-    assert.equal(clip.requests[1].at, 0);
+  for (const [i, clip] of clips.entries()) {
+    assert.equal(clip.requests[1].at, i === 2 ? 0.105 : 0);
     clip.requests[1].allow();
-    progress(clip, 0.1);
+    progress(clip, i === 2 ? 0.13 : 0.1);
     assert.equal(clip.paused, false);
   }
   assert.ok(keys.every((key) => f.audio.status().court[key].state === 'loading'));
