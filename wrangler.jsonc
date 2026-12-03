@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schemas.cloudflare.com/wrangler.json",
+  "name": "shoot",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "preview_urls": false
+}
