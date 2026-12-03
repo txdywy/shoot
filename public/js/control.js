@@ -7,6 +7,7 @@ const RULES = {
 };
 export const AIM_CENTER = RULES.normal.center;
 export const CHARGE_SCALE = 1.55;
+export const AIM_SEC = 0.50;
 export const GRAB_SEC = 0.42;
 export const MOVE_SEC = 1.0;
 export const MOVE_LEAD_SEC = 0.18;
@@ -66,6 +67,34 @@ export function shotControl(shooter, stamina, sample, difficulty, practice = fal
     aimCenter: rules.center,
     jumpScale: 1 - 0.23 * burden,
   };
+}
+
+// The charge starts at a fixed deadline, never the frame that notices it.
+export function beginGesture(start) {
+  return { chargeAt: start + AIM_SEC, lockedAim: null };
+}
+
+export function updateGesture(gesture, at, aim) {
+  if (gesture.lockedAim !== null || at < gesture.chargeAt) return false;
+  gesture.lockedAim = aim;
+  return true;
+}
+
+export function chargeDeadline(gesture, limit) {
+  return gesture.chargeAt + limit;
+}
+
+export function chargeElapsed(gesture, at) {
+  return Math.max(0, at - gesture.chargeAt);
+}
+
+// Keyboard correction has an instant nudge and continuous movement while held.
+export function keyboardAimShift(sway, shift, direction, seconds, initial = false) {
+  const delta = direction * ((initial ? 0.13 : 0) + seconds * 3.2);
+  const current = sway + shift;
+  if (current === 0) return shift;
+  if (Math.sign(current) !== direction && Math.abs(delta) >= Math.abs(current)) return -sway;
+  return clamp(shift + delta, -1.65, 1.65);
 }
 
 export function aimAt(sway, shift) {

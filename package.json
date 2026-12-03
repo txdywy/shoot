@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check public/js/main.js && node --check public/js/scene.js && node --check public/js/shot.js && node --check public/js/contest.js && node --check public/js/shooters.js && node --check public/js/jersey.js && node --check public/js/audio.js && node --check public/js/arena.js && node --check public/js/arms.js && node --check public/js/control.js && node --check public/js/portraits.js && node --check public/js/media-audio.js",
+    "check": "node --check public/js/main.js && node --check public/js/scene.js && node --check public/js/shot.js && node --check public/js/contest.js && node --check public/js/shooters.js && node --check public/js/jersey.js && node --check public/js/audio.js && node --check public/js/arena.js && node --check public/js/arms.js && node --check public/js/control.js && node --check public/js/portraits.js && node --check public/js/media-audio.js && node --check public/js/court-audio.js",
     "smoke": "node tests/smoke/smoke.mjs",
     "bench": "node tests/perf/bench.mjs",
     "serve": "python3 -m http.server 8080 --directory public"

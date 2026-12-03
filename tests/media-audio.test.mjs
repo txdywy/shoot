@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMediaAudio, prefersMediaAudio } from '../public/js/media-audio.js';
+import { createCourtAudio } from '../public/js/court-audio.js';
 
-function fixture() {
+function fixture({ standalone = false } = {}) {
   const nodes = [];
   const page = { hidden: false };
   const writes = [];
@@ -25,7 +26,9 @@ function fixture() {
       });
     }
   }
-  const audio = createMediaAudio({ makeAudio: () => new AudioElement(), nav, page, musicURL: '/music.mp3', fxURL: '/fx.mp3' });
+  const makeAudio = () => new AudioElement();
+  const courtAudio = standalone ? createCourtAudio({ makeAudio, urlFor: (file) => '/audio/' + file }) : null;
+  const audio = createMediaAudio({ makeAudio, nav, page, musicURL: '/music.mp3', fxURL: '/fx.mp3', courtAudio });
   return { audio, nodes, page, nav, writes };
 }
 
@@ -214,3 +217,69 @@ test('a play request marked unpaused but unbuffered still waits for real playbac
   await initial;
   f.audio.setSound(false);
 });
+
+async function startedCourt() {
+  const f = fixture({ standalone: true });
+  f.audio.setMusic(false);
+  const primed = f.audio.unlock();
+  const [, sprite, ...clips] = f.nodes;
+  assert.equal(clips.length, 4);
+  sprite.requests[0].allow();
+  await primed;
+  for (const clip of clips) {
+    assert.equal(clip.requests[0].at, 0);
+    clip.requests[0].allow();
+    await new Promise((resolve) => setImmediate(resolve));
+    progress(clip, 0.04);
+    assert.ok(clip.paused, 'trusted prewarm stops well before sound');
+  }
+  return { f, sprite, clips };
+}
+
+test('fixed files start from zero, play board/floor/rim/net concurrently, and prove media time past silence', async () => {
+  const { f, sprite, clips } = await startedCourt();
+  assert.deepEqual(clips.map((clip) => clip.src), ['board', 'floor', 'rim', 'net'].map((name) => '/audio/court-' + name + '-v1.mp3'));
+  const keys = ['board', 'bounce', 'rim', 'swish'];
+  const plays = keys.map((key) => f.audio.play(key));
+  for (const clip of clips) {
+    assert.equal(clip.requests[1].at, 0);
+    clip.requests[1].allow();
+    progress(clip, 0.1);
+    assert.equal(clip.paused, false);
+  }
+  assert.ok(keys.every((key) => f.audio.status().court[key].state === 'loading'));
+  assert.equal(await f.audio.play('cheer'), false);
+  for (const clip of clips) progress(clip, 0.17);
+  assert.deepEqual(await Promise.all(plays), [true, true, true, true]);
+  assert.ok(keys.every((key) => f.audio.status().court[key].lastAudible));
+  assert.equal(sprite.requests.length, 1, 'no duplicate sprite fallback');
+  f.audio.setSound(false);
+  assert.ok(clips.every((clip) => clip.paused));
+});
+
+test('denied fixed-source cue stops the clip before one sprite fallback', async () => {
+  const { f, sprite, clips } = await startedCourt();
+  const board = f.audio.play('board');
+  clips[0].requests[1].deny('NotAllowedError');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(clips[0].paused);
+  assert.equal(f.audio.status().court.board.state, 'blocked');
+  assert.equal(sprite.requests[1].at, 3.5);
+  sprite.requests[1].allow();
+  assert.equal(await board, true);
+  f.audio.setSound(false);
+  assert.equal(sprite.requests.length, 2);
+});
+
+test('muting or hiding a pending standalone cue cannot trigger fallback', async () => {
+  const { f, sprite, clips } = await startedCourt();
+  const rim = f.audio.play('rim');
+  clips[2].requests[1].allow();
+  progress(clips[2], 0.06);
+  f.page.hidden = true;
+  f.audio.visibilityChanged();
+  assert.equal(await rim, false);
+  assert.ok(clips[2].paused);
+  assert.equal(sprite.requests.length, 1);
+});
+

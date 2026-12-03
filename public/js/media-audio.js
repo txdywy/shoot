@@ -1,3 +1,5 @@
+import { createCourtAudio } from './court-audio.js';
+
 // iOS (包括使用 WebKit 的 Chrome) 走系统媒体输出；桌面也可以用作回退。
 const CUES = {
   test: [0.20, 0.57], click: [1.0, 0.20], gather: [1.5, 0.29], squeak: [1.5, 0.29],
@@ -27,6 +29,7 @@ export function createMediaAudio({
   page = globalThis.document,
   musicURL = new URL('../audio/arena-loop-v2.mp3', import.meta.url).href,
   fxURL = new URL('../audio/arena-fx-v2.mp3', import.meta.url).href,
+  courtAudio = createCourtAudio({ makeAudio }),
 } = {}) {
   let music = null;
   let sprite = null;
@@ -240,7 +243,7 @@ export function createMediaAudio({
     }
   }
 
-  function play(key) {
+  function playSprite(key) {
     if (!sprite || !enabled || page?.hidden || !unlocked || !Object.prototype.hasOwnProperty.call(CUES, key)) return Promise.resolve(false);
     if (activeCue?.key === 'test') return Promise.resolve(false);
     if (IMPACTS.has(activeCue?.key)) {
@@ -258,10 +261,27 @@ export function createMediaAudio({
     return playCue(key);
   }
 
+  function play(key) {
+    if (!sprite || !enabled || page?.hidden || !unlocked) return Promise.resolve(false);
+    if (courtAudio && (IMPACTS.has(key) || key === 'bounce')) {
+      // Do not let the common sprite mask a court transient.
+      if (activeCue?.key && activeCue.key !== 'test' && !IMPACTS.has(activeCue.key)) interruptCue();
+      return courtAudio.play(key).then(({ audible, fallback }) => {
+        if (audible) return true;
+        return fallback && enabled && !page?.hidden ? playSprite(key) : false;
+      });
+    }
+    if (courtAudio?.active() && key !== 'test') return Promise.resolve(false);
+    return playSprite(key);
+  }
+
   function unlock(test = false) {
     if (!enabled || page?.hidden) return Promise.resolve(false);
     const now = Date.now();
-    if (!test && unlocked && primed && (!musicOn || (musicState === 'playing' && !music?.paused))) return READY;
+    if (!test && unlocked && primed && (!musicOn || (musicState === 'playing' && !music?.paused))) {
+      courtAudio?.prime();
+      return READY;
+    }
     // The same interaction may arrive as touchend, click and a gameplay call.
     if (!test && unlockPending && now - lastUnlockAt < 180
       && (soundState === 'loading' || musicState === 'loading')) return unlockPending;
@@ -281,6 +301,7 @@ export function createMediaAudio({
     const effect = test ? playCue('test')
       : !primed && soundState !== 'loading' ? playCue(null, true) : Promise.resolve(primed);
     const track = startMusic(true);
+    courtAudio?.prime();
     if (test) return effect;
     unlockPending = Promise.all([effect, track]).then(([a, b]) => a || b);
     return unlockPending;
@@ -296,7 +317,7 @@ export function createMediaAudio({
       : [m, fx].includes('failed') ? 'failed'
       : [m, fx].includes('ready') ? 'ready'
       : [m, fx].includes('paused') ? 'paused' : 'idle';
-    return { engine: 'media', state, music: m, effects: fx };
+    return { engine: 'media', state, music: m, effects: fx, court: courtAudio?.status() };
   }
 
   return {
@@ -305,6 +326,7 @@ export function createMediaAudio({
     play,
     setSound(on) {
       enabled = Boolean(on);
+      courtAudio?.setActive(enabled && !page?.hidden);
       if (!enabled) {
         interruptCue();
         pauseMusic();
@@ -322,6 +344,7 @@ export function createMediaAudio({
       applyVolume();
     },
     visibilityChanged() {
+      courtAudio?.setActive(enabled && !page?.hidden);
       if (page?.hidden) {
         interruptCue();
         pauseMusic();
@@ -331,4 +354,5 @@ export function createMediaAudio({
     },
   };
 }
+
 
