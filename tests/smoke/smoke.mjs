@@ -138,7 +138,7 @@ async function run(viewport, label) {
   await page.waitForSelector('#select.show');
   if (viewport.isMobile) {
     await page.waitForFunction(() => window.audioCheck.media.some(a =>
-      a.src.includes('arena-loop-v2.mp3') && !a.paused && a.currentTime > 0.15), null, {timeout: 15000});
+      a.src.includes('arena-loop-v3.mp3') && !a.paused && a.currentTime > 0.15), null, {timeout: 15000});
     assert.equal(await page.evaluate(() => window.audioCheck.scheduled), 0);
   } else {
     await page.waitForFunction(() => window.audioCheck.running && window.audioCheck.scheduled >= 4, null, {timeout: 10000});

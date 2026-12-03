@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import worker from '../src/index.mjs';
 const full = Uint8Array.from({length:20}, (_,i)=>i);
 const origin='https://shoot.test';
@@ -58,4 +59,18 @@ test('normal assets and health route are unchanged',async()=>{
  await get({Range:'bytes=0-1'},'/loader-ball.webp');
  assert.equal(calls[0].headers.get('Range'),'bytes=0-1');
  assert.deepEqual(await (await get({},'/healthz')).json(),{status:'ok'});
+});
+
+
+test('the native long music mix supports Safari byte ranges without raising the audio cap', async () => {
+  const path = '/audio/arena-loop-v3.mp3';
+  const asset = await readFile(new URL('../public'+path, import.meta.url));
+  assert.ok(asset.length > 200000 && asset.length <= 256 * 1024);
+  const env={ASSETS:{fetch() {
+    return new Response(asset,{headers:{'Content-Type':'audio/mpeg','Content-Length':String(asset.length)}});
+  }}};
+  const r=await worker.fetch(new Request(origin+path,{headers:{Range:'bytes=0-1'}}),env);
+  assert.equal(r.status,206);
+  assert.equal(r.headers.get('Content-Range'), 'bytes 0-1/'+asset.length);
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()),asset.subarray(0,2));
 });

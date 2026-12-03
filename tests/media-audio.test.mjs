@@ -15,6 +15,7 @@ function fixture({ standalone = false } = {}) {
     requests = [];
     constructor() { super(); nodes.push(this); }
     setAttribute() {}
+    load() { this.currentTime = 0; this.ended = false; }
     pause() { this.paused = true; this.dispatchEvent(new Event('pause')); }
     play() {
       const at = this.currentTime;
@@ -62,13 +63,13 @@ test('trusted test starts audible sprite synchronously with music disabled and r
   assert.equal(await f.audio.unlock(true), false);
 });
 
-test('initial gesture primes one sprite, enables looping music, and background restores only music', async () => {
+test('initial gesture primes one sprite, enables music, and background restores only music', async () => {
   const f = fixture();
   const start = f.audio.unlock();
   const [track, fx] = f.nodes;
   assert.equal(fx.requests[0].at, 0);
   assert.equal(track.requests.length, 1);
-  assert.equal(track.loop, true);
+  assert.equal(track.loop, false);
   fx.requests[0].allow();
   track.requests[0].allow();
   assert.equal(await start, true);
@@ -360,3 +361,26 @@ test('unexpected system pause gets one position-preserving retry; muting cannot 
   assert.ok(track.paused);
 });
 
+
+
+test('restart music only after a natural end, bypassing native seek-to-zero looping', async () => {
+  const f = fixture();
+  const ready = f.audio.unlock();
+  const [track, sprite] = f.nodes;
+  sprite.requests[0].allow();
+  track.requests[0].allow();
+  await ready;
+  track.currentTime = 83;
+  track.ended = true;
+  track.pause();
+  track.dispatchEvent(new Event('ended'));
+  assert.equal(track.requests.length, 2);
+  assert.equal(track.requests[1].at, 0);
+  track.requests[1].allow();
+  await new Promise(r => setImmediate(r));
+  assert.equal(track.paused, false);
+  f.audio.setMusic(false);
+  track.ended = true;
+  track.dispatchEvent(new Event('ended'));
+  assert.equal(track.requests.length, 2, 'never loop when muted');
+});

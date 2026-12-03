@@ -27,7 +27,7 @@ export function createMediaAudio({
   makeAudio = () => new Audio(),
   nav = globalThis.navigator,
   page = globalThis.document,
-  musicURL = new URL('../audio/arena-loop-v2.mp3', import.meta.url).href,
+  musicURL = new URL('../audio/arena-loop-v3.mp3', import.meta.url).href,
   fxURL = new URL('../audio/arena-fx-v2.mp3', import.meta.url).href,
   courtAudio = createCourtAudio({ makeAudio }),
 } = {}) {
@@ -62,12 +62,20 @@ export function createMediaAudio({
       element.playsInline = true;
       element.setAttribute('playsinline', '');
     }
-    track.loop = true;
+    track.loop = false;
     track.src = musicURL;
     effects.src = fxURL;
+    // Some WebKit media stacks seek to 0 on native loop and never finish
+    // seeking. The longer, joined track avoids the old ten-second seam;
+    // reload only at its natural end so ordinary shots never touch BGM.
+    track.addEventListener('ended', () => {
+      if (track !== music || !track.ended || !wantsMusic() || musicRequest) return;
+      try { track.load(); } catch { /* same element keeps its trusted playback */ }
+      startMusic();
+    });
     track.addEventListener('error', () => { musicState = 'failed'; });
     track.addEventListener('pause', () => {
-      if (track !== music || !track.paused) return;
+      if (track !== music || !track.paused || track.ended) return;
       if (musicState === 'playing') musicState = 'paused';
       scheduleMusicRecovery();
     });
