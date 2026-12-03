@@ -384,3 +384,42 @@ test('restart music only after a natural end, bypassing native seek-to-zero loop
   track.dispatchEvent(new Event('ended'));
   assert.equal(track.requests.length, 2, 'never loop when muted');
 });
+
+
+test('music-only mode creates no effects elements and plays through gameplay gestures', async () => {
+  const nodes = [];
+  class Track extends EventTarget {
+    paused = true;
+    currentTime = 0;
+    plays = 0;
+    setAttribute() {}
+    play() { this.paused = false; this.plays++; return Promise.resolve(); }
+    pause() { this.paused = true; this.dispatchEvent(new Event('pause')); }
+  }
+  const music = createMediaAudio({
+    effectsEnabled:false, musicURL:'/music.mp3', fxURL:'/never-load.mp3',
+    makeAudio:() => { const node=new Track(); nodes.push(node); return node; },
+    page:{hidden:false},
+  });
+  music.setMusic(false);
+  assert.equal(await music.unlock(), false);
+  assert.equal(nodes.length, 0);
+  music.setMusic(true);
+  assert.equal(await music.unlock(), true);
+  for (const key of ['click','tick','buzzer','gather','release','rim','board','bounce','swish','cheer']) {
+    assert.equal(await music.play(key), false);
+  }
+  assert.equal(await music.unlock(true), false);
+  assert.equal(await music.unlock(), true);
+  assert.equal(nodes.length, 1);
+  assert.equal(nodes[0].src, '/music.mp3');
+  assert.equal(nodes[0].plays, 1);
+  assert.equal(music.status().effects, 'disabled');
+  assert.equal(music.status().music, 'playing');
+  nodes[0].currentTime = 5.24;
+  music.setMusic(false);
+  assert.ok(nodes[0].paused);
+  music.setMusic(true);
+  assert.equal(nodes[0].currentTime, 5.24);
+  assert.equal(nodes[0].plays, 2);
+});

@@ -102,7 +102,13 @@ async function run(viewport, label) {
   const ctx = await browser.newContext(viewport);
   const page = await ctx.newPage();
   watch(page, label);
+  const requestedEffects = [];
+  page.on('request', request => {
+    if (/\/audio\/(?:arena-fx|court-|speaker-check)/.test(request.url())) requestedEffects.push(request.url());
+  });
   await page.addInitScript(() => {
+    // The obsolete all-sound preference must not suppress the retained music.
+    try { localStorage.setItem('shoot.sound', 'false'); } catch { /* utility pages */ }
     const Audio = window.AudioContext || window.webkitAudioContext;
     window.audioCheck = { scheduled: 0, running: false, media: [], cueSeeks: [] };
     const mediaProto = HTMLMediaElement.prototype;
@@ -296,14 +302,17 @@ async function run(viewport, label) {
   // lowering the drawing buffer, so physics/audio checks exercise gameplay.
   await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
-  await page.locator('#musicBtn').click(); // Test signal is independent of the BGM switch.
-  await page.locator('#soundBtn').click(); // Explicit test must be able to turn the master back on.
-  await page.locator('#audioTestBtn').click();
-  await page.locator('#audioStatus').filter({hasText:'播放器已启动'}).waitFor({timeout:15000});
-  await page.waitForFunction(() => window.audioCheck.media.some(a =>
-    a.src.includes('arena-fx-v2.mp3') && a.currentTime > 0.22), null, {timeout:10000});
+  assert.equal(await page.locator('#soundBtn, #audioTestBtn, #pauseAudioTestBtn').count(),0);
+  await page.evaluate(async () => {
+    window.readAudioStatus = (await import('/js/audio.js')).getAudioStatus;
+  });
+  await page.locator('#musicBtn').click();
   assert.equal(await page.locator('#musicBtn').getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.locator('#soundBtn').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => window.readAudioStatus().music), 'disabled');
+  await page.locator('#musicBtn').click();
+  assert.equal(await page.locator('#musicBtn').getAttribute('aria-pressed'), 'true');
+  await page.waitForFunction(() => window.readAudioStatus().music === 'playing');
+  assert.equal(await page.evaluate(() => window.readAudioStatus().effects), 'disabled');
   await page.click('[data-action="practice"]');
   await page.locator('.shooter-card').nth(5).click();
   await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.kind === 'practice');
@@ -316,8 +325,7 @@ async function run(viewport, label) {
   await page.locator('#pauseBtn').click();
   await page.locator('#pause [data-action="restart"]').click();
   assert.equal(await page.evaluate(() => window.__shoot.app.game.flying.length), 0);
-  // Use ordinary physics, not injected sound events. With audible fixed files
-  // the HTML player clock must enter the sample for each kind of contact.
+  // All four real contacts must still occur with the sound effects muted.
   await page.evaluate(async () => {
     const { createBall, BOARD_Z, BALL_R, RIM_H, RIM_R, RIM_TUBE } = await import('/js/shot.js');
     const { app, world } = window.__shoot;
@@ -328,30 +336,34 @@ async function run(viewport, label) {
       [{x:RIM_R+BALL_R+RIM_TUBE+.002,y:RIM_H,z:0},{x:-3,y:0,z:0}],
       [{x:0,y:RIM_H+.002,z:0},{x:0,y:-5,z:0}],
     ];
+    window.checkedContacts = [];
     for (const [p, v] of contacts) {
-      g.flying.push({slot:world.launch('regular',p),shot:{practice:true,type:'regular',points:0},
-        phys:createBall(p,v),decided:true,acc:0,evIdx:0,life:0});
+      const f = {slot:world.launch('regular',p),shot:{practice:true,type:'regular',points:0},
+        phys:createBall(p,v),decided:true,acc:0,evIdx:0,life:0};
+      g.flying.push(f);
+      window.checkedContacts.push(f);
     }
   });
-  await page.evaluate(async () => {
-    const { getAudioStatus } = await import('/js/audio.js');
-    window.readCourtSoundStatus = () => getAudioStatus().court;
-  });
-  await page.waitForFunction(() => {
-    const court=window.readCourtSoundStatus();
-    return ['board','bounce','rim','swish'].every(key=>court?.[key]?.lastAudible>0);
-  },null,{timeout:12000}).catch(async error => {
-    const state = await page.evaluate(() => window.readCourtSoundStatus());
-    throw new Error(label + ' standalone physics sounds: ' + JSON.stringify(state), {cause:error});
-  });
-  await page.waitForTimeout(2500);
+  await page.waitForFunction(() => ['board','floor','rim','net'].every((key,i) =>
+    window.checkedContacts[i].phys.events.slice(0,window.checkedContacts[i].evIdx).some(e=>e.type===key)
+  ),null,{timeout:12000});
+  const sound = await page.evaluate(() => ({
+    status: window.readAudioStatus(), urls: window.audioCheck.media.map(a=>a.src),
+    seeks: window.audioCheck.cueSeeks,
+  }));
+  assert.equal(sound.status.music, 'playing');
+  assert.equal(sound.status.effects, 'disabled');
+  assert.ok(sound.urls.every(url=>url.includes('arena-loop-v3.mp3')));
+  assert.deepEqual(sound.seeks, []);
+  assert.deepEqual(requestedEffects, []);
   assert.equal(await page.locator('#stamina').isVisible(), false);
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });
   await page.goto(base + 'audio-check/');
-  const check = page.locator('audio').first();
-  assert.match(await check.getAttribute('src'), /speaker-check-v1\.mp3$/);
+  const check = page.locator('audio');
+  assert.equal(await check.count(),1);
+  assert.match(await check.getAttribute('src'), /arena-loop-v3\.mp3$/);
   await ctx.close();
 }
 

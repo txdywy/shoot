@@ -1,5 +1,8 @@
 import { createMediaAudio, prefersMediaAudio } from './media-audio.js';
 
+// Temporary game-wide mute. Keep the music engine and effect assets independent.
+const GAME_EFFECTS_ENABLED = false;
+
 // 全部用 WebAudio 现场合成，不需要音频文件，也没有用任何版权音乐。
 // 三条总线：音效、观众、音乐；音效和观众再送一点到混响（大场馆的回声）。
 // 背景音乐是一段原创的 92 BPM 嘻哈律动（鼓、贝斯、电钢琴和弦），菜单里大声一点，比赛时压低。
@@ -21,7 +24,7 @@ let media = null;
 
 function nativeAudio() {
   if (!media) {
-    media = createMediaAudio();
+    media = createMediaAudio({ effectsEnabled: GAME_EFFECTS_ENABLED });
     media.setSound(enabled);
     media.setMusic(musicOn);
     media.setMode(mode);
@@ -184,7 +187,7 @@ export function unlockAudio() {
       // 仍处于用户手势栈，兼容需要实际播放一次的 iOS 版本。
       const o = audio.createOscillator();
       const g = audio.createGain();
-      g.gain.value = 0.0001;
+      g.gain.value = 0;
       o.connect(g).connect(master);
       o.start();
       o.stop(audio.currentTime + 0.01);
@@ -217,13 +220,14 @@ document.addEventListener('visibilitychange', () => {
 
 export function getAudioStatus() {
   if (engine === 'media') return nativeAudio().status();
-  const fx = !enabled ? 'disabled' : ready() ? 'ready' : ctx ? 'paused' : 'idle';
-  const music = !enabled || !musicOn ? 'disabled' : schedTimer !== null ? 'playing' : fx;
+  const base = !enabled ? 'disabled' : ready() ? 'ready' : ctx ? 'paused' : 'idle';
+  const fx = GAME_EFFECTS_ENABLED ? base : 'disabled';
+  const music = !enabled || !musicOn ? 'disabled' : schedTimer !== null ? 'playing' : base;
   return { engine, state: music === 'playing' ? music : fx, music, effects: fx };
 }
 
 export function testSound({ forceMedia = false } = {}) {
-  if (!enabled || document.hidden) return Promise.resolve(false);
+  if (!GAME_EFFECTS_ENABLED || !enabled || document.hidden) return Promise.resolve(false);
   if (forceMedia && engine !== 'media') switchToMedia();
   if (engine === 'media') return nativeAudio().unlock(true);
   const recovery = unlockAudio();
@@ -580,7 +584,7 @@ const synthSfx = {
 };
 
 export const sfx = Object.fromEntries(Object.entries(synthSfx).map(([key, fn]) => [key, (...args) => (
-  engine === 'media' ? nativeAudio().play(key) : fn(...args)
+  GAME_EFFECTS_ENABLED ? (engine === 'media' ? nativeAudio().play(key) : fn(...args)) : undefined
 )]));
 
 export function vibrate(ms) {

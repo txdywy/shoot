@@ -11,7 +11,7 @@ import {
 import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
-import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
+import { sfx, unlockAudio, setMusic, setMusicMode, vibrate } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,11 +35,9 @@ const store = {
 };
 const settings = {
   difficulty: store.get('difficulty', 'normal'),
-  sound: store.get('sound', true),
   music: store.get('music', true),
   hintSeen: store.get('hintSeen', false),
 };
-setSound(settings.sound);
 setMusic(settings.music);
 
 // ---------- 3D ----------
@@ -103,10 +101,11 @@ function refreshHome() {
   const best = store.get('best', null);
   $('homeBest').textContent = best ? `个人最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}` : '';
   document.querySelectorAll('#diffSeg button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty));
-  $('soundBtn').textContent = settings.sound ? '声音 开' : '声音 关';
-  $('musicBtn').textContent = settings.music ? '音乐 开' : '音乐 关';
-  $('soundBtn').setAttribute('aria-pressed', String(settings.sound));
-  $('musicBtn').setAttribute('aria-pressed', String(settings.music));
+  for (const id of ['musicBtn', 'pauseMusicBtn']) {
+    const button = $(id);
+    button.textContent = settings.music ? '音乐 开' : '音乐 关';
+    button.setAttribute('aria-pressed', String(settings.music));
+  }
 }
 
 $('diffSeg').addEventListener('click', (e) => {
@@ -117,47 +116,16 @@ $('diffSeg').addEventListener('click', (e) => {
   sfx.click();
   refreshHome();
 });
-$('soundBtn').addEventListener('click', () => {
-  settings.sound = !settings.sound;
-  store.set('sound', settings.sound);
-  setSound(settings.sound);
-  if (settings.sound) { unlockAudio(); sfx.click(); }
-  refreshHome();
-});
-$('musicBtn').addEventListener('click', () => {
-  settings.music = !settings.music;
-  store.set('music', settings.music);
-  setMusic(settings.music);
-  if (settings.music) unlockAudio();
-  refreshHome();
-});
-// User-initiated test can route through native audio even if synthesis reported "running".
-for (const [buttonId, statusId] of [['audioTestBtn', 'audioStatus'], ['pauseAudioTestBtn', 'pauseAudioStatus']]) {
-  const button = $(buttonId);
-  const status = $(statusId);
-  let attempt = 0;
-  button.addEventListener('click', () => {
-    const id = ++attempt;
-    if (!settings.sound) {
-      settings.sound = true;
-      store.set('sound', true);
-      setSound(true);
-      refreshHome();
-    }
-    status.textContent = '正在播放两声提示音…';
-    Promise.resolve(testSound({ forceMedia: true })).then(ok => {
-      if (id !== attempt) return;
-      const state = getAudioStatus();
-      status.textContent = ok ? '播放器已启动。仍无声？打开声音自检。' :
-        state.state === 'blocked' ? '浏览器拦住了播放。请再点一次，或打开声音自检。' :
-          '还没开始播放，请试试声音自检。';
-    }).catch(() => { if (id === attempt) status.textContent = '试音未启动，请打开声音自检。'; });
+for (const id of ['musicBtn', 'pauseMusicBtn']) {
+  $(id).addEventListener('click', () => {
+    settings.music = !settings.music;
+    store.set('music', settings.music);
+    setMusic(settings.music);
+    if (settings.music) unlockAudio();
+    refreshHome();
   });
 }
 
-$('rulesBtn').addEventListener('click', () => show('rules'));
-
-// iOS requires an up/click activation inside the trusted event callback.
 document.addEventListener('click', (e) => { if (e.isTrusted) unlockAudio(); }, { capture: true });
 document.addEventListener('touchend', (e) => { if (e.isTrusted) unlockAudio(); }, { capture: true, passive: true });
 
