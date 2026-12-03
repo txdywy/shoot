@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimDrag, aimCorrection, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight } from '../public/js/control.js';
-import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue } from '../public/js/shot.js';
+import { aimDrag, aimCorrection, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight, reticleStart } from '../public/js/control.js';
+import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue, traceAimArc } from '../public/js/shot.js';
 import { SHOOTERS } from '../public/js/shooters.js';
 import { buildSpots } from '../public/js/contest.js';
 
@@ -111,4 +111,47 @@ test('aim beyond either side of the backboard stays free and sends the ball outs
       assert.ok(sign*shot.point.side>2, JSON.stringify(shot));
     }
   }
+});
+
+test('new balls aim a varied two to five inches below the center of the rim', () => {
+  const heights = new Set();
+  for (let i = 0; i < 100; i++) {
+    const point = reticleStart(i / 100, RIM_R);
+    assert.ok(Math.abs(point.x * RIM_R) <= .0254 + 1e-12);
+    const depth = -point.y * RIM_R;
+    assert.ok(depth >= .0508 - 1e-12 && depth < .127);
+    heights.add(depth.toFixed(4));
+  }
+  assert.ok(heights.size >= 95);
+});
+
+test('flight hint follows the actual pre-contact trajectory and responds to both aim and power', () => {
+  const s = SHOOTERS[0];
+  const from = releasePoint(spotPosition(buildSpots(2)[2]), s);
+  function guide(x, y, power) {
+    const points = [];
+    traceAimArc(from, s.arc, {power, side:0}, x, y, 0, p => points.push({...p}));
+    return points;
+  }
+  const centered = guide(0, 0, 0);
+  const centerLaunch = launchReticleShot(from, s.arc, calm, 0, 0, 0);
+  const liveBall = createBall(from, centerLaunch.velocity, centerLaunch.spin);
+  assert.deepEqual(centered[0], from);
+  assert.ok(centered.length > 20 && centered.length < 122);
+  for (const p of centered.slice(1,-1)) {
+    for (let i=0; i<12; i++) stepBall(liveBall);
+    assert.deepEqual(p, liveBall.p);
+  }
+  assert.ok(Math.max(...centered.map(p=>p.y)) > RIM_H + .4);
+  assert.ok(Math.abs(centered.at(-1).y - RIM_H) < .03);
+  const left = guide(-1.5, -.5, 0);
+  const weak = guide(0, 0, -.15);
+  const cross = p => (p.x * from.z - p.z * from.x) / Math.hypot(from.x, from.z);
+  assert.ok(cross(left.at(-1)) - cross(centered.at(-1)) < -.15);
+  assert.ok(Math.hypot(weak.at(-1).x-centered.at(-1).x, weak.at(-1).z-centered.at(-1).z) > .5);
+  const early = judgeRelease(.1, s);
+  const nominal = jumpReleaseErrors(early, s, .2, null);
+  assert.equal(nominal.side, 0);
+  assert.ok(nominal.power < 0);
+  assert.deepEqual(nominal, jumpReleaseErrors(early, s, .2, null));
 });

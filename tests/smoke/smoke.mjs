@@ -196,6 +196,42 @@ async function run(viewport, label) {
       ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, aimOnly: true,
       preservedBias: true, attempts: 0, holding: false});
   }
+  // Flight guide must update in the visible HUD, never intercept input,
+  // and disappear on cancellation without consuming or rerolling the ball.
+  const guideCheck = await page.evaluate(async (mobile) => {
+    const g = window.__shoot.app.game;
+    const guide = document.querySelector('#aimArc');
+    const path = document.querySelector('#aimArcPath');
+    const fire = (type, x, y) => document.querySelector('#touch').dispatchEvent(new PointerEvent(type, {
+      bubbles: true, button: 0, pointerId: 10, isPrimary: true,
+      pointerType: mobile ? 'touch' : 'mouse', clientX: x, clientY: y,
+    }));
+    const afterFrames = async (check) => {
+      for (let i = 0; i < 20; i++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (check()) return true;
+        if (!g.holding) break;
+      }
+      return false;
+    };
+    fire('pointerdown', 150, 360);
+    const {aimX:x, aimY:y, biasSample:seed} = g;
+    const visible = await afterFrames(() => guide.classList.contains('show'));
+    const initialArc = path.getAttribute('d');
+    const ignoresPointer = getComputedStyle(guide).pointerEvents === 'none';
+    fire('pointermove', 225, 357);
+    const updated = await afterFrames(() => path.getAttribute('d') !== initialArc);
+    // Cancel directly in this browser task. A screenshot or more protocol
+    // round-trips here could let the real desktop hold expire on a slow CI VM.
+    window.dispatchEvent(new Event('blur'));
+    return {x,y,visible,initialArc,ignoresPointer,updated,
+      hidden:!guide.classList.contains('show'), sameSeed:g.biasSample === seed, attempts:g.round.attempts};
+  }, Boolean(viewport.hasTouch));
+  assert.ok(Math.abs(guideCheck.x) <= .12 && guideCheck.y <= -.22 && guideCheck.y > -.56);
+  assert.match(guideCheck.initialArc, /^M-?\d+ -?\d+L/);
+  assert.deepEqual(
+    [guideCheck.visible, guideCheck.ignoresPointer, guideCheck.updated, guideCheck.hidden, guideCheck.sameSeed, guideCheck.attempts],
+    [true,true,true,true,true,0]);
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
   await page.keyboard.press('Enter');

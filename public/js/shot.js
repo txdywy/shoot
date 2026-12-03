@@ -116,9 +116,9 @@ export function releaseErrors(judge, shooter, rng = Math.random) {
   const abs = Math.abs(t);
   if (judge.grade === 'perfect') return { power: 0, side: 0 };
   const shaped = abs <= 1 ? abs * 0.0045 : 0.0045 + (abs - 1) * 0.0062;
-  const power = Math.sign(t) * shaped + gauss(rng) * 0.0012 * shooter.noise;
+  const power = Math.sign(t) * shaped + (rng ? gauss(rng) * 0.0012 * shooter.noise : 0);
   const sideScale = abs <= 1 ? 0.35 : 0.35 + (abs - 1) * 0.5;
-  const side = gauss(rng) * sideScale * shooter.noise; // 度
+  const side = rng ? gauss(rng) * sideScale * shooter.noise : 0; // 度
   return { power, side };
 }
 
@@ -245,7 +245,7 @@ export function jumpReleaseErrors(judge, shooter, fall, rng = Math.random) {
   // be compensated for with slightly higher power, especially near apex.
   if (fall > 0) {
     errors.power -= 0.006 + 0.024 * fall;
-    errors.side += (rng() * 2 - 1) * (0.16 + 0.4 * fall) * shooter.noise;
+    if (rng) errors.side += (rng() * 2 - 1) * (0.16 + 0.4 * fall) * shooter.noise;
   }
   return errors;
 }
@@ -424,6 +424,21 @@ export function stepBall(b) {
 }
 
 // 结果是否已经确定（进了，或者已经掉到篮筐下方/飞出篮筐区域）
+// Follow the same fixed-step physics as the launched ball. Mark the
+// approach, not a prediction of the bounce or the final score.
+export function traceAimArc(from, arc, errors, x, y, fall, visit) {
+  const { velocity, spin } = launchReticleShot(from, arc, errors, x, y, fall);
+  const ball = createBall(from, velocity, spin);
+  visit(ball.p);
+  for (let i = 1; i <= 1440; i++) {
+    stepBall(ball);
+    const end = ball.events.length > 0 || ball.done ||
+      (ball.wasAbove && ball.v.y < 0 && ball.p.y <= RIM_H);
+    if (i % 12 === 0 || end) visit(ball.p);
+    if (end) break;
+  }
+}
+
 export function isDecided(b) {
   if (b.made) return true;
   if (b.done) return true;

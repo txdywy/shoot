@@ -547,6 +547,15 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-portrait[data-mood=miss] svg { animation: portrait-wince .24s ease-out both; }
 @keyframes portrait-pop { 50% { transform: translateY(-6px) scale(1.07); } }
 @keyframes portrait-wince { 45% { transform: rotate(-7deg) translateY(3px); } }
+.aim-arc {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: none; pointer-events: none; overflow: hidden;
+}
+.aim-arc.show { display: block; }
+.aim-arc path {
+  fill: none; stroke-width: 2.3; stroke-dasharray: 2 6; stroke-linecap: round;
+  filter: drop-shadow(0 1px 1px #101c30);
+}
 .reticle {
   display: none; position: absolute; left: 0; top: 0; z-index: 1;
   pointer-events: none; color: #fff5db;
