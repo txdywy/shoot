@@ -593,3 +593,16 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 
 .meter[data-phase="timeout"] { border-color: var(--red); }
+
+
+/* Lightweight touch instruction, separate from the composited meter fill. */
+.swipe-guide {
+  position: absolute; top: calc(50% - min(16.8vh, 120px) - 9px);
+  right: max(9px, 6vw); transform: translateY(-100%);
+  border: 1px solid rgba(224,237,255,.36); border-radius: 99px;
+  background: #0b1325e8; color: #ffe6a8; padding: 4px 8px;
+  font-size: 12px; font-weight: 750; white-space: nowrap; pointer-events: none;
+}
+.swipe-guide[hidden] { display: none; }
+.swipe-guide[data-state='good'] { color: #b3ffdf; border-color: #67e4b3a0; }
+.swipe-guide[data-state='fall'] { color: #ffbd9f; }

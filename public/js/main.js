@@ -1,3 +1,4 @@
+import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
@@ -36,7 +37,7 @@ const store = {
 const settings = {
   difficulty: store.get('difficulty', 'normal'),
   music: store.get('music', true),
-  hintSeen: store.get('hintSeen', false),
+  hintSeen: store.get('hintSeenSwipe', false),
 };
 setMusic(settings.music);
 
@@ -57,6 +58,7 @@ let viewportH = window.innerHeight;
 let focalY;
 const reticle = $('reticle');
 const meter = $('meter');
+const swipeGuide = $('swipeGuide');
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -877,7 +879,7 @@ function updateHint() {
   const hint = $('hintBar');
   const show = !settings.hintSeen && app.game && app.game.started;
   if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
-    ? '按住蓄力 · 拖准星对准篮筐 · 绿区松手'
+    ? '按住瞄准 · 向上划 · 绿区松手'
     : '按住空格蓄力 · 方向键对准篮筐 · 绿区松手';
   hint.classList.toggle('show', !!show);
 }
@@ -932,6 +934,8 @@ function layoutMeter(g) {
   const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(plan.peak, sec)), plan);
   const lo = toPct(targetSec - zone / 2000);
   const hi = toPct(targetSec + zone / 2000);
+  g.sweetLo = lo / 100;
+  g.sweetHi = hi / 100;
   Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
   // Pin the sweet-spot mark to the player's intended release, not the visual
   // midpoint of a timing band (the power curve is deliberately asymmetric).
@@ -1029,6 +1033,7 @@ function startHold(at = now()) {
   if (!canShoot(g, at)) return false;
   g.holding = true;
   g.holdStart = at;
+  g.swipe = null;
   const s = app.shooter;
   g.control = shotControl(s, getStamina(g), drawBias(g),
     settings.difficulty, g.kind === 'practice');
@@ -1045,7 +1050,7 @@ function startHold(at = now()) {
   sfx.gather();
   if (!settings.hintSeen) {
     settings.hintSeen = true;
-    store.set('hintSeen', true);
+    store.set('hintSeenSwipe', true);
     updateHint();
   }
   return true;
@@ -1054,6 +1059,8 @@ function startHold(at = now()) {
 function clearInput(g) {
   const pointer = g.pointer;
   g.pointer = null;
+  g.swipe = null;
+  swipeGuide.hidden = true;
   g.key = null;
   g.aimKeys?.clear();
   if (pointer !== null && touchEl.hasPointerCapture?.(pointer)) touchEl.releasePointerCapture(pointer);
@@ -1068,12 +1075,44 @@ function cancelHold(g) {
   $('meter').classList.remove('show');
 }
 
+function swipePoseTime(frame, plan) {
+  if (!frame.fall) return risingTimeAtPower(frame.power, plan);
+  const raised = risingTimeAtPower(frame.chargedPower, plan);
+  return raised + (plan.land - raised) * frame.fall;
+}
+
+function updateSwipeGuide(g, frame) {
+  const good = frame.active && frame.power >= g.sweetLo && frame.power <= g.sweetHi;
+  const state = good ? 'good' : !frame.active ? 'aim' : frame.fall > 0 ? 'fall' : 'sweep';
+  if (swipeGuide.hidden || swipeGuide.dataset.state !== state) {
+    swipeGuide.dataset.state = state;
+    swipeGuide.textContent = {aim:'↑ 上划投篮', sweep:'松手出球', fall:'力道回落', good:'绿区 · 松手'}[state];
+  }
+  if (swipeGuide.hidden) swipeGuide.hidden = false;
+}
+
 function endHold(g, at = now()) {
   if (!g?.holding || settleTimeout(g, at)) return;
   syncRoundTime(g, at);
   if (!g.holding || g.over) return;
-  advanceKeyAim(g, at);
-  shoot(g, Math.max(0, at - g.holdStart));
+  if (g.swipe) {
+    const sample = readSwipe(g.swipe, at);
+    // Repositioning or tapping does not throw the ball or reroll its aim.
+    if (!sample.active) {
+      if (!g.swipeHintShown) {
+        g.swipeHintShown = true;
+        feedback('向上划，松手投篮', 'good');
+      }
+      cancelHold(g);
+      return;
+    }
+    const hold = swipePoseTime(sample, g.motion.plan);
+    g.motion.start = at - hold;
+    shoot(g, hold, sample);
+  } else {
+    advanceKeyAim(g, at);
+    shoot(g, Math.max(0, at - g.holdStart));
+  }
 }
 
 function eventSec(e) {
@@ -1084,15 +1123,43 @@ function eventSec(e) {
 
 const touchEl = $('touch');
 touchEl.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary || e.button !== 0 || !startHold(eventSec(e))) return;
+  if (!e.isPrimary || e.button !== 0) return;
+  const at = eventSec(e);
+  if (!startHold(at)) return;
   e.preventDefault();
   const g = app.game;
   g.pointer = e.pointerId;
   g.pointerX = e.clientX;
   g.pointerY = e.clientY;
+  if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+    g.swipe = startSwipe(e.clientX, e.clientY, at, viewportH);
+    g.swipeVisualY = e.clientY;
+    g.swipeAim = null;
+    g.swipeAimOffset = 0;
+    updateSwipeGuide(g, readSwipe(g.swipe, at));
+  }
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
-function moveAim(g, x, y) {
+function moveAim(g, x, y, at) {
+  if (g.swipe) {
+    const rawY = y;
+    moveSwipe(g.swipe, x, y, at);
+    const sample = readSwipe(g.swipe, at);
+    if (sample.active) {
+      // Preserve the last displayed point when the swipe qualifies. Spend
+      // most of the remaining vertical motion on power, not a sudden aim jump.
+      if (!g.swipeAim) g.swipeAim = { finger: g.swipe.lastY ?? g.pointerY, visual: g.swipeVisualY };
+      y = g.swipeAim.visual + (y - g.swipeAim.finger) * (0.044 + 0.045 * sample.pace);
+    } else {
+      if (g.swipeAim) {
+        g.swipeAim = null;
+        g.swipeAimOffset = g.swipeVisualY - y;
+      }
+      y += g.swipeAimOffset;
+    }
+    g.swipe.lastY = rawY;
+    g.swipeVisualY = y;
+  }
   const spot = projectReticle();
   const cx = viewportW / 2;
   g.aimX = (aimDrag(cx + g.aimX0 * spot.radius, g.pointerX, x, viewportW) - cx) / spot.radius;
@@ -1100,7 +1167,15 @@ function moveAim(g, x, y) {
 }
 window.addEventListener('pointermove', (e) => {
   const g = app.game;
-  if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX, e.clientY);
+  if (!g?.holding || g.pointer !== e.pointerId) return;
+  const at = eventSec(e);
+  if (g.swipe) {
+    if (settleTimeout(g, at)) return;
+    for (const sub of (e.getCoalescedEvents?.() || [])) {
+      if (sub.timeStamp < e.timeStamp) moveSwipe(g.swipe, sub.clientX, sub.clientY, eventSec(sub));
+    }
+  }
+  moveAim(g, e.clientX, e.clientY, at);
 });
 window.addEventListener('pointerup', (e) => {
   const g = app.game;
@@ -1108,7 +1183,8 @@ window.addEventListener('pointerup', (e) => {
   if (e.isTrusted) unlockAudio();
   e.preventDefault();
   const at = eventSec(e);
-  moveAim(g, e.clientX, e.clientY);
+  if (g.swipe && settleTimeout(g, at)) return;
+  moveAim(g, e.clientX, e.clientY, at);
   endHold(g, at);
 });
 // Capture can be revoked when changing the viewport or crossing a HUD
@@ -1161,7 +1237,7 @@ window.addEventListener('blur', () => cancelHold(app.game));
 const tmpV = new THREE.Vector3();
 
 const tmpQ = new THREE.Quaternion();
-function shoot(g, hold) {
+function shoot(g, hold, swipe = null) {
   g.holding = false;
   clearInput(g);
   if (g.motion) g.motion.rel = hold;
@@ -1169,10 +1245,11 @@ function shoot(g, hold) {
   const s = app.shooter;
   const ctx = g.shotContext;
   const plan = g.motion.plan;
-  const fall = fallFraction(hold, plan.peak, plan.land);
+  const fall = swipe?.fall ?? fallFraction(hold, plan.peak, plan.land);
   // Map displayed power on descent to its equivalent rise time, then apply
   // the separate landing penalty so the green zone works on both passes.
-  const timingHold = fall ? risingTimeAtPower(jumpCharge(hold, plan), plan) : hold;
+  const timingHold = swipe ? risingTimeAtPower(swipe.power, plan)
+    : fall ? risingTimeAtPower(jumpCharge(hold, plan), plan) : hold;
   const judge = judgeRelease(timingHold, s, ctx);
   const err = jumpReleaseErrors(judge, s, fall);
   const offset = Math.hypot(g.aimX, g.aimY);
@@ -1198,7 +1275,7 @@ function shoot(g, hold) {
 
   // 力度条反馈
   const m = meter;
-  const pct = 100 * jumpCharge(hold, plan);
+  const pct = 100 * (swipe?.power ?? jumpCharge(hold, plan));
   m.dataset.phase = fall ? 'fall' : 'rise';
   setMeterFill(pct);
   const mark = $('meterMark');
@@ -1234,9 +1311,12 @@ function takeHeldBall(g) {
   return shot;
 }
 
-function settleTimeout(g, at) {
+function settleTimeout(g, at, frame = null) {
   if (!g?.holding) return false;
-  const deadline = g.holdStart + g.motion.plan.land;
+  const sample = g.swipe ? (frame ?? readSwipe(g.swipe, at)) : null;
+  if (sample && !sample.expired) return false;
+  const deadline = sample ? (Number.isFinite(sample.deadline) ? sample.deadline : at)
+    : g.holdStart + g.motion.plan.land;
   if (at < deadline) return false;
   // Unblock ordering even if a lagged frame crosses both clocks at once.
   // A ball whose charge expired first is a miss; after the game buzzer it is unattempted.
@@ -1513,7 +1593,8 @@ function motionCamera(out, base, motion, bob = 0) {
 function stepGame(g, dt) {
   const s = app.shooter;
   const at = now();
-  settleTimeout(g, at);
+  const swipeFrame = g.holding && g.swipe ? readSwipe(g.swipe, at) : null;
+  settleTimeout(g, at, swipeFrame);
   syncRoundTime(g, at);
 
   // 镜头移动（换架时小跑过去，镜头随步子轻轻起伏）
@@ -1531,17 +1612,20 @@ function stepGame(g, dt) {
   const hb = world.handBall;
   const hp = handPose();
   let mo = null;
+  const swipe = g.holding ? swipeFrame : null;
   if (g.holding) advanceKeyAim(g, at);
   if (g.motion) {
-    mo = motionAt(g.motion.plan, at - g.motion.start, g.motion.rel);
+    const poseAt = swipe ? swipePoseTime(swipe, g.motion.plan) : at - g.motion.start;
+    mo = motionAt(g.motion.plan, poseAt, g.motion.rel);
     if (mo.done && !g.holding) g.motion = null;
   }
   if (g.holding) {
     const plan = g.motion.plan;
     const hold = Math.max(0, at - g.holdStart);
-    const phase = hold >= plan.peak ? 'fall' : 'rise';
+    const phase = (swipe ? swipe.fall > 0 : hold >= plan.peak) ? 'fall' : 'rise';
     if (meter.dataset.phase !== phase) meter.dataset.phase = phase;
-    setMeterFill(100 * jumpCharge(hold, plan));
+    setMeterFill(100 * (swipe?.power ?? jumpCharge(hold, plan)));
+    if (swipe) updateSwipeGuide(g, swipe);
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
     hb.visible = true;

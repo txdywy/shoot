@@ -166,7 +166,8 @@ async function run(viewport, label) {
   // Dispatch a full pointer sequence in one browser task: software WebGL on
   // a busy runner can otherwise time out before the next CDP message.
   if (viewport.hasTouch) {
-    const sequence = await page.evaluate(() => {
+    const sequence = await page.evaluate(async () => {
+      const { readSwipe } = await import('/js/swipe.js');
       const g = window.__shoot.app.game;
       const touch = document.getElementById('touch');
       const mark = document.getElementById('reticle');
@@ -178,20 +179,22 @@ async function run(viewport, label) {
       const started = g.holding;
       const charging = document.getElementById('meter').dataset.phase === 'rise';
       const reticleShown = mark.classList.contains('show');
-      const first = g.biasSample;
+      const seed = g.biasSample;
+      const low = readSwipe(g.swipe,performance.now()/1000 + .9);
       const origin = [g.aimX, g.aimY];
-      g.holdStart -= g.motion.plan.peak + 0.01;
       send('pointerup', {...finger, pointerId: 2, isPrimary: false});
       const ignoredSecondFinger = g.holding;
       send('pointermove', {...finger, clientX: innerWidth-4, clientY: innerHeight-4});
       const bothAxes = g.aimX > origin[0] && g.aimY < origin[1];
       const noRimClamp = g.aimX > 4 && g.aimY < -4 && g.holding;
-      send('pointercancel', finger);
+      send('pointerup', {...finger, clientX: innerWidth-4, clientY: innerHeight-4});
       return {started, charging, reticleShown, ignoredSecondFinger, bothAxes, noRimClamp,
-        preservedBias: g.biasSample === first, attempts: g.round.attempts, holding: g.holding};
+        aimOnly: !low.active && low.power > 0 && low.power < .06,
+        preservedBias: g.biasSample === seed, attempts: g.round.attempts, holding: g.holding};
     });
     assert.deepEqual(sequence, {started: true, charging: true, reticleShown: true,
-      ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, preservedBias: true, attempts: 0, holding: false});
+      ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, aimOnly: true,
+      preservedBias: true, attempts: 0, holding: false});
   }
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
@@ -235,55 +238,46 @@ async function run(viewport, label) {
   assert.ok(await page.locator('#staminaBar').evaluate(el => el.value < 100));
 
   if (viewport.hasTouch) {
-    const descending = await page.evaluate(async () => {
+    const sweep = async (expire) => page.evaluate(async (expire) => {
       const {game:g} = window.__shoot.app;
-      const {camera} = window.__shoot.world;
-      const {hoopProjection,jumpCharge} = await import('/js/control.js');
-      const {RIM_R,RIM_H} = await import('/js/shot.js');
+      const {readSwipe} = await import('/js/swipe.js');
       const touch = document.getElementById('touch');
-      const send = (type,x,y) => touch.dispatchEvent(new PointerEvent(type,{
-        bubbles:true,cancelable:true,button:0,pointerType:'touch',pointerId:4,clientX:x,clientY:y,isPrimary:true,
-      }));
-      send('pointerdown', 150, 330);
-      const {peak,land} = g.motion.plan;
-      g.holdStart -= peak + (land - peak) * 0.08;
-      const p = camera.position;
-      const spot = hoopProjection(p.y,Math.hypot(p.x,p.z),2.95,RIM_H,RIM_R,
-        innerHeight * camera.projectionMatrix.elements[5] / 2,innerHeight);
-      const ix = innerWidth/2, iy = spot.y;
-      const solve = (start, origin, desired, max) => {
-        const dx=desired-start;
-        return origin + dx*(dx>0 ? max-origin : origin)/(dx>0 ? max-start : start);
+      const leg = 25;
+      const now = performance.now();
+      const send = (type,x,y,step) => {
+        const e = new PointerEvent(type,{
+          bubbles:true,cancelable:true,button:0,pointerType:'touch',pointerId:4,clientX:x,clientY:y,isPrimary:true,
+        });
+        Object.defineProperty(e,'timeStamp',{value:now-(7-step)*leg});
+        touch.dispatchEvent(e);
       };
-      const x = solve(ix+g.aimX0*spot.radius,150,ix,innerWidth);
-      const y = solve(iy-g.aimY0*spot.radius,330,iy,innerHeight);
-      send('pointerup',x,y);
+      send('pointerdown', 150, 433, 0);
+      const activeAim = g.aimX;
+      for(let i=1;i<=6;i++) send('pointermove',150+4*i,433-13*i,i);
+      const power = readSwipe(g.swipe,now/1000);
+      const flyBefore=g.flying.length;
+      if (expire) g.swipe.lastLift -= 1.18;
+      send('pointerup',174,355,7);
       const f = g.flying.at(-1);
-      const sweet = Number.parseFloat(document.getElementById('meterPerfect').style.bottom)+.65;
-      if (!Number.isFinite(sweet)) throw new Error('missing sweet marker');
-      if (Math.abs(sweet-jumpCharge(g.motion.plan.ideal,g.motion.plan)*100)>.01) throw new Error('sweet marker is not tied to release');
-      return { launched: f?.fall > 0, adjusted: Math.hypot(f.aimX,f.aimY) < 0.08,
-        attempts: g.round.attempts, hint: document.getElementById('feedback').textContent };
-    });
-    assert.deepEqual(descending, {launched:true, adjusted:true, attempts:4, hint:'下落出手'});
-    await page.waitForFunction(() => window.__shoot.app.game.readyAt <= performance.now() / 1000);
-    const timeout = await page.evaluate(() => {
+      return { power:power.power, charged:power.active, attempts:g.round.attempts,
+        flew:g.flying.length>flyBefore, aimed:!expire && f?.aimX > activeAim + .6,
+        hint: document.getElementById('feedback').textContent };
+    }, expire);
+    // Let the synthetic history fall strictly after readyAt.
+    await page.waitForTimeout(225);
+    const shot = await sweep(false);
+    assert.ok(shot.charged && shot.power>.44 && shot.power<1, JSON.stringify(shot));
+    assert.equal(shot.attempts,4);
+    assert.equal(shot.flew,true);
+    assert.equal(shot.aimed,true);
+    await page.waitForFunction(() => {
       const g = window.__shoot.app.game;
-      const touch = document.getElementById('touch');
-      const send = (type) => touch.dispatchEvent(new PointerEvent(type, {
-        bubbles: true, cancelable: true, button: 0, pointerType: 'touch',
-        pointerId: 5, clientX: 150, isPrimary: true,
-      }));
-      const before = g.flying.length;
-      send('pointerdown');
-      g.holdStart -= 10;
-      send('pointerup');
-      return {
-        attempts: g.round.attempts, result: g.round.results.at(-1).made,
-        noFlight: g.flying.length === before, hint: document.getElementById('feedback').textContent,
-      };
+      return g.camT >= 1 && g.readyAt + .23 <= performance.now()/1000;
     });
-    assert.deepEqual(timeout, {attempts: 5, result: false, noFlight: true, hint: '蓄力超时 · 下一球'});
+    const timeout = await sweep(true);
+    assert.equal(timeout.attempts,5);
+    assert.equal(timeout.flew,false);
+    assert.equal(timeout.hint,'蓄力超时 · 下一球');
   }
 
   // 快进到时间结束
