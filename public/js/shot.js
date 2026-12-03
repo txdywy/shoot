@@ -140,18 +140,79 @@ export function releasePoint(spotPos, shooter) {
   };
 }
 
+// ---------- 空气和旋转 ----------
+// 篮球质量约 0.62 kg、半径 0.119 m。空气阻力 F = ½ρCdAv²，Cd ≈ 0.54；
+// 后旋带来马格努斯升力 F ≈ ½ρAR(ω × v)。三分球出手约 9 m/s，阻力约 0.2g，升力约 0.08g，
+// 所以真实的弧线下落段比上升段更陡、更短。
+const AIR = 1.2;
+const AREA = Math.PI * BALL_R * BALL_R;
+const MASS = 0.62;
+export const DRAG_K = (0.5 * AIR * 0.54 * AREA) / MASS;
+export const MAGNUS_K = (0.5 * AIR * AREA * BALL_R) / MASS;
+// 出手后旋：职业射手大约每秒 2.5 圈
+export const BACKSPIN = 2.5 * 2 * Math.PI;
+
+// 后旋的角速度：绕“水平前进方向 × 竖直向上”的轴，顶部往后转
+export function backspinFor(vel, revPerSec = BACKSPIN / (2 * Math.PI)) {
+  const h = Math.hypot(vel.x, vel.z) || 1;
+  const w = revPerSec * 2 * Math.PI;
+  // d × up = (dx,0,dz) × (0,1,0) = (-dz, 0, dx)
+  return { x: (-vel.z / h) * w, y: 0, z: (vel.x / h) * w };
+}
+
+function airAccel(v, w, out) {
+  const sp = Math.hypot(v.x, v.y, v.z);
+  out.x = -DRAG_K * sp * v.x + MAGNUS_K * (w.y * v.z - w.z * v.y);
+  out.y = -DRAG_K * sp * v.y + MAGNUS_K * (w.z * v.x - w.x * v.z) - G;
+  out.z = -DRAG_K * sp * v.z + MAGNUS_K * (w.x * v.y - w.y * v.x);
+}
+
+// 只算空中飞行（不碰任何东西），返回球心下落穿过 targetY 时的水平距离
+function flightReach(from, dirX, dirZ, speed, th, targetY) {
+  const v = { x: dirX * speed * Math.cos(th), y: speed * Math.sin(th), z: dirZ * speed * Math.cos(th) };
+  const w = backspinFor(v);
+  const p = { x: 0, y: from.y, z: 0 };
+  const a = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < 4000; i += 1) {
+    const py = p.y;
+    const px = p.x;
+    const pz = p.z;
+    airAccel(v, w, a);
+    v.x += a.x * STEP;
+    v.y += a.y * STEP;
+    v.z += a.z * STEP;
+    p.x += v.x * STEP;
+    p.y += v.y * STEP;
+    p.z += v.z * STEP;
+    if (v.y < 0 && py >= targetY && p.y < targetY) {
+      const f = (py - targetY) / (py - p.y);
+      return Math.hypot(px + (p.x - px) * f, pz + (p.z - pz) * f);
+    }
+    if (v.y < 0 && p.y < targetY) return 0;
+  }
+  return 0;
+}
+
+// 从出手点打到瞄准点（篮筐中心沿出手方向往后 AIM_BACK），给定出手角度，
+// 考虑空气阻力和后旋，用二分法求出手速度
 export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
-  // 瞄准点：沿出手方向在篮筐中心后面一点
   const l0 = Math.hypot(from.x, from.z) || 1;
   const tx = (-from.x / l0) * AIM_BACK;
   const tz = (-from.z / l0) * AIM_BACK;
   let dx = tx - from.x;
   let dz = tz - from.z;
   const d = Math.hypot(dx, dz);
-  const dy = RIM_H - from.y;
+  const ux = dx / d;
+  const uz = dz / d;
   const th = (arcDeg * Math.PI) / 180;
-  const denom = 2 * Math.cos(th) ** 2 * (d * Math.tan(th) - dy);
-  const v = Math.sqrt((G * d * d) / denom) * (1 + errors.power);
+  let lo = 2;
+  let hi = 25;
+  for (let i = 0; i < 40; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (flightReach(from, ux, uz, mid, th, RIM_H) < d) lo = mid;
+    else hi = mid;
+  }
+  const v = ((lo + hi) / 2) * (1 + errors.power);
   // 左右偏差：绕竖直轴旋转
   const yaw = Math.atan2(dx, dz) + (errors.side * Math.PI) / 180;
   dx = Math.sin(yaw);
@@ -161,10 +222,11 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
 }
 
 // ---------- 飞行模拟 ----------
-export function createBall(pos, vel) {
+export function createBall(pos, vel, spin = backspinFor(vel)) {
   return {
     p: { ...pos },
     v: { ...vel },
+    w: { ...spin },
     t: 0,
     made: false,
     swish: true,
@@ -177,18 +239,71 @@ export function createBall(pos, vel) {
   };
 }
 
-const RIM_E = 0.58;
-const BOARD_E = 0.55;
-const FLOOR_E = 0.72;
+// 恢复系数和摩擦系数：篮筐是钢的、篮板是玻璃、地板是木头
+const RIM_E = 0.6;
+const RIM_MU = 0.45;
+const BOARD_E = 0.58;
+const BOARD_MU = 0.22;
+const FLOOR_E = 0.76;
+const FLOOR_MU = 0.55;
+// 篮球近似空心球壳：转动惯量 I = ⅔mR²
+const INV_I = 1.5 / (BALL_R * BALL_R);
 
 // 一个固定步长的物理步；外部用累加器以 STEP 调用，保证网页和测试结果一致
 export const STEP = 1 / 480;
 
+// 球和一个表面接触：法向反弹 + 接触点的滑动摩擦（会改变旋转，也会被旋转带偏）
+// n 是从表面指向球心的单位法向量。返回法向撞击速度（没撞上返回 0）
+function contact(b, nx, ny, nz, e, mu) {
+  const v = b.v;
+  const w = b.w;
+  const vn = v.x * nx + v.y * ny + v.z * nz;
+  if (vn >= 0) return 0;
+  // 接触点相对球心 r = -R n；接触点速度 = v + ω × r
+  const rx = -BALL_R * nx;
+  const ry = -BALL_R * ny;
+  const rz = -BALL_R * nz;
+  const cx = v.x + (w.y * rz - w.z * ry);
+  const cy = v.y + (w.z * rx - w.x * rz);
+  const cz = v.z + (w.x * ry - w.y * rx);
+  const cn = cx * nx + cy * ny + cz * nz;
+  let tx = cx - cn * nx;
+  let ty = cy - cn * ny;
+  let tz = cz - cn * nz;
+  const vt = Math.hypot(tx, ty, tz);
+  const jn = -(1 + e) * vn;
+  v.x += jn * nx;
+  v.y += jn * ny;
+  v.z += jn * nz;
+  if (vt > 1e-6) {
+    tx /= vt;
+    ty /= vt;
+    tz /= vt;
+    // 让接触点停止滑动所需的冲量：Δv_接触 = j(1 + mR²/I) = 2.5 j
+    const jt = Math.min(mu * jn, vt / 2.5);
+    v.x -= jt * tx;
+    v.y -= jt * ty;
+    v.z -= jt * tz;
+    // Δω = r × (-jt t) · m/I
+    const fx = -jt * tx;
+    const fy = -jt * ty;
+    const fz = -jt * tz;
+    w.x += (ry * fz - rz * fy) * INV_I;
+    w.y += (rz * fx - rx * fz) * INV_I;
+    w.z += (rx * fy - ry * fx) * INV_I;
+  }
+  return -vn;
+}
+
+const acc = { x: 0, y: 0, z: 0 };
 export function stepBall(b) {
   if (b.done) return;
   const dt = STEP;
   const prevY = b.p.y;
-  b.v.y -= G * dt;
+  airAccel(b.v, b.w, acc);
+  b.v.x += acc.x * dt;
+  b.v.y += acc.y * dt;
+  b.v.z += acc.z * dt;
   b.p.x += b.v.x * dt;
   b.p.y += b.v.y * dt;
   b.p.z += b.v.z * dt;
@@ -214,15 +329,9 @@ export function stepBall(b) {
       b.p.x += ux * push;
       b.p.y += uy * push;
       b.p.z += uz * push;
-      const vn = b.v.x * ux + b.v.y * uy + b.v.z * uz;
-      if (vn < 0) {
-        b.v.x -= (1 + RIM_E) * vn * ux;
-        b.v.y -= (1 + RIM_E) * vn * uy;
-        b.v.z -= (1 + RIM_E) * vn * uz;
-        // 切向摩擦
-        b.v.x *= 0.93;
-        b.v.z *= 0.93;
-        if (!b.touchedRim || -vn > 0.6) b.events.push({ type: 'rim', t: b.t, speed: -vn });
+      const hit = contact(b, ux, uy, uz, RIM_E, RIM_MU);
+      if (hit > 0) {
+        if (!b.touchedRim || hit > 0.6) b.events.push({ type: 'rim', t: b.t, speed: hit });
         b.touchedRim = true;
         b.swish = false;
       }
@@ -240,10 +349,8 @@ export function stepBall(b) {
     b.p.y < BOARD.top + BALL_R * 0.5
   ) {
     b.p.z = front + BALL_R;
-    b.events.push({ type: 'board', t: b.t, speed: -b.v.z });
-    b.v.z = -b.v.z * BOARD_E;
-    b.v.x *= 0.9;
-    b.v.y *= 0.92;
+    const hit = contact(b, 0, 0, 1, BOARD_E, BOARD_MU);
+    b.events.push({ type: 'board', t: b.t, speed: hit });
     b.touchedBoard = true;
     b.swish = false;
   }
@@ -253,28 +360,33 @@ export function stepBall(b) {
     if (Math.hypot(b.p.x, b.p.z) < RIM_R - 0.01) {
       b.made = true;
       b.madeAt = b.t;
-      b.events.push({ type: 'net', t: b.t });
+      b.events.push({ type: 'net', t: b.t, speed: -b.v.y });
     }
   }
 
-  // 篮网：球在网里时减速并往中间收
-  if (b.made && b.p.y < RIM_H && b.p.y > RIM_H - 0.42) {
-    const damp = 1 - 2.6 * dt;
+  // 篮网：球在网里时被网兜住减速、往中间收，旋转也被网磨掉
+  if (b.made && b.p.y < RIM_H && b.p.y > RIM_H - 0.45) {
+    const damp = 1 - 3.2 * dt;
     b.v.x *= damp;
     b.v.z *= damp;
-    b.v.y *= 1 - 1.2 * dt;
+    b.v.y *= 1 - 1.6 * dt;
     b.v.x -= b.p.x * 6 * dt;
     b.v.z -= b.p.z * 6 * dt;
+    const wd = 1 - 4 * dt;
+    b.w.x *= wd;
+    b.w.y *= wd;
+    b.w.z *= wd;
   }
 
   // 地板
   if (b.p.y < BALL_R) {
     b.p.y = BALL_R;
-    if (b.v.y < -0.4) b.events.push({ type: 'floor', t: b.t, speed: -b.v.y });
-    b.v.y = -b.v.y * FLOOR_E;
-    b.v.x *= 0.86;
-    b.v.z *= 0.86;
+    const hit = contact(b, 0, 1, 0, FLOOR_E, FLOOR_MU);
+    if (hit > 0.4) b.events.push({ type: 'floor', t: b.t, speed: hit });
     if (Math.abs(b.v.y) < 0.25) b.v.y = 0;
+    // 滚动阻力
+    b.v.x *= 1 - 0.6 * dt;
+    b.v.z *= 1 - 0.6 * dt;
   }
 
   if (b.p.y > RIM_H + 0.05) b.wasAbove = true;
