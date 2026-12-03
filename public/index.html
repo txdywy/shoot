@@ -40,15 +40,10 @@
           <button data-diff="normal">标准</button>
           <button data-diff="hard">硬核</button>
         </div>
-        <button class="chip" id="soundBtn">声音 开</button>
         <button class="chip" id="musicBtn">音乐 开</button>
         <button class="chip" id="rulesBtn">规则</button>
       </div>
-      <div class="audio-tools">
-        <button class="chip" id="audioTestBtn" type="button">开启 / 试音</button>
-        <a class="audio-help" href="/audio-check/">声音自检</a>
-      </div>
-      <output class="audio-status" id="audioStatus" aria-live="polite"></output>
+      <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听背景音乐</a></div>
     </div>
   </section>
 
@@ -154,8 +149,7 @@
         <button class="btn primary" data-action="resume">继续</button>
         <button class="btn" data-action="restart">重新开始</button>
         <button class="btn ghost" data-action="quit">回到首页</button>
-        <button class="chip" id="pauseAudioTestBtn" type="button">开启 / 试音</button>
-        <output class="audio-status" id="pauseAudioStatus" aria-live="polite"></output>
+        <button class="chip" id="pauseMusicBtn" type="button">音乐 开</button>
       </div>
     </div>
   </section>
@@ -176,6 +170,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>

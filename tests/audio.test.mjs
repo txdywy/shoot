@@ -129,7 +129,7 @@ test('background/interruption stops scheduling and next gesture repairs denied a
   } finally { f.restore(); }
 });
 
-test('muted settings remain respected and reverb failure does not disable SFX', async () => {
+test('music-only release blocks every synthesized effect and keeps music available without reverb', async () => {
   const f = await fixture({ rejectReverb: true });
   try {
     f.audio.setSound(false);
@@ -142,8 +142,10 @@ test('muted settings remain respected and reverb failure does not disable SFX', 
     a.resumes[0].allow();
     await pending;
     const total = a.starts.length;
-    f.audio.sfx.bounce();
-    assert.ok(a.starts.length > total);
+    for (const fn of Object.values(f.audio.sfx)) fn(3);
+    assert.equal(await f.audio.testSound(), false);
+    assert.equal(a.starts.length, total);
+    assert.equal(f.audio.getAudioStatus().effects, 'disabled');
     assert.equal(f.timers.size, 0);
     f.audio.setMusic(true);
     assert.equal(f.timers.size, 1);

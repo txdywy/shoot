@@ -29,7 +29,8 @@ export function createMediaAudio({
   page = globalThis.document,
   musicURL = new URL('../audio/arena-loop-v3.mp3', import.meta.url).href,
   fxURL = new URL('../audio/arena-fx-v2.mp3', import.meta.url).href,
-  courtAudio = createCourtAudio({ makeAudio }),
+  effectsEnabled = true,
+  courtAudio = effectsEnabled ? createCourtAudio({ makeAudio }) : null,
 } = {}) {
   let music = null;
   let sprite = null;
@@ -54,17 +55,17 @@ export function createMediaAudio({
   const pendingImpacts = [];
 
   function init() {
-    if (music && sprite) return;
+    if (music && (!effectsEnabled || sprite)) return;
     const track = makeAudio();
-    const effects = makeAudio();
-    for (const element of [track, effects]) {
+    const effects = effectsEnabled ? makeAudio() : null;
+    for (const element of (effects ? [track, effects] : [track])) {
       element.preload = 'auto';
       element.playsInline = true;
       element.setAttribute('playsinline', '');
     }
     track.loop = false;
     track.src = musicURL;
-    effects.src = fxURL;
+    if (effects) effects.src = fxURL;
     // Some WebKit media stacks seek to 0 on native loop and never finish
     // seeking. The longer, joined track avoids the old ten-second seam;
     // reload only at its natural end so ordinary shots never touch BGM.
@@ -86,26 +87,26 @@ export function createMediaAudio({
       // Renew the one-shot recovery budget once decoding and time progress resume.
       if (track === music && !track.paused) recoveryUsed = false;
     });
-    effects.addEventListener('error', () => {
+    effects?.addEventListener('error', () => {
       interruptCue();
       primed = false;
       soundState = 'failed';
     });
-    effects.addEventListener('pause', () => {
+    effects?.addEventListener('pause', () => {
       // System audio interruption can pause the element without changing page visibility.
       if (soundState === 'playing' && activeCue && effects.paused) {
         primed = false;
         interruptCue();
       }
     });
-    effects.addEventListener('timeupdate', () => {
+    effects?.addEventListener('timeupdate', () => {
       if (soundState === 'playing' && activeCue && !effects.seeking && effects.currentTime >= activeCue.end - 0.015) {
         activeCue.finish();
       } else if (soundState === 'playing') {
         activeCue?.advanceAfterAttack();
       }
     });
-    effects.addEventListener('ended', () => activeCue?.finish());
+    effects?.addEventListener('ended', () => activeCue?.finish());
     music = track;
     sprite = effects;
     applyVolume();
@@ -322,7 +323,7 @@ export function createMediaAudio({
   }
 
   function play(key) {
-    if (!sprite || !enabled || page?.hidden || !unlocked) return Promise.resolve(false);
+    if (!effectsEnabled || !sprite || !enabled || page?.hidden || !unlocked) return Promise.resolve(false);
     if (courtAudio && (IMPACTS.has(key) || key === 'bounce')) {
       // Do not let the common sprite mask a court transient.
       if (activeCue?.key && activeCue.key !== 'test' && !IMPACTS.has(activeCue.key)) interruptCue();
@@ -336,7 +337,18 @@ export function createMediaAudio({
   }
 
   function unlock(test = false) {
-    if (!enabled || page?.hidden) return Promise.resolve(false);
+    if (!enabled || page?.hidden || (test && !effectsEnabled)) return Promise.resolve(false);
+    if (!effectsEnabled) {
+      if (!musicOn) return Promise.resolve(false);
+      if (unlocked && music) return startMusic();
+      setAudioSession();
+      try { init(); } catch {
+        musicState = 'failed';
+        return Promise.resolve(false);
+      }
+      unlocked = true;
+      return startMusic();
+    }
     const now = Date.now();
     if (!test && unlocked && primed && courtWarmupRequested
       && (!musicOn || musicRequest || (!music?.paused && !music?.ended))) return musicRequest || READY;
@@ -370,7 +382,7 @@ export function createMediaAudio({
 
   function status() {
     const m = enabled && musicOn ? musicState : 'disabled';
-    const fx = enabled ? soundState : 'disabled';
+    const fx = enabled && effectsEnabled ? soundState : 'disabled';
     const state = !enabled ? 'disabled'
       : [m, fx].includes('playing') ? 'playing'
       : [m, fx].includes('loading') ? 'loading'
