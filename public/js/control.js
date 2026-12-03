@@ -1,11 +1,46 @@
 // Timing and aim are pure so touch/keyboard and tests use the same rules.
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const RULES = {
-  easy: { fatigue: 0.55, sway: 0.10 },
-  normal: { fatigue: 1, sway: 0.57 },
-  hard: { fatigue: 1.15, sway: 0.91 },
+  easy: { fatigue: 0.55, lean: [0.42, 0.64], center: 0.20, cpu: -0.18 },
+  normal: { fatigue: 1, lean: [0.53, 0.80], center: 0.14, cpu: -0.08 },
+  hard: { fatigue: 1.15, lean: [0.61, 0.89], center: 0.11, cpu: 0 },
 };
-export const AIM_CENTER = 0.14;
+export const AIM_CENTER = RULES.normal.center;
+export const CHARGE_SCALE = 1.55;
+export const GRAB_SEC = 0.42;
+export const MOVE_SEC = 1.0;
+export const MOVE_LEAD_SEC = 0.18;
+
+const rulesFor = (difficulty) => RULES[difficulty] || RULES.normal;
+
+// A game owns one sample until the ball is released; cancellation is not a reroll.
+export function drawBias(game, rng = Math.random) {
+  return game.biasSample ??= rng();
+}
+
+export function cpuShooter(shooter, difficulty) {
+  return { ...shooter, ai: clamp(shooter.ai + rulesFor(difficulty).cpu, 0.05, 0.95) };
+}
+
+export function shotHandSign(shooter) {
+  return shooter.shootHand === 'left' ? -1 : 1;
+}
+
+// Find the camera eye height whose hand is at the rated release height at apex.
+export function baseEyeHeight(release, jump, basketY, distance, handY, forward) {
+  let eye = release - handY;
+  for (let i = 0; i < 7; i += 1) {
+    const pitch = Math.atan2(basketY - eye, distance);
+    eye = release - handY * Math.cos(pitch) - forward * Math.sin(pitch);
+  }
+  return eye - jump;
+}
+
+export function jumpTiming(target, jump, gravity) {
+  const v0 = Math.sqrt(2 * gravity * jump);
+  const tUp = v0 / gravity;
+  return { v0, tUp, takeoff: target - tUp, air: 2 * tUp };
+}
 
 export function staminaAt(attempts, timeLeft, duration, isPractice = false) {
   if (isPractice) return 1;
@@ -14,25 +49,32 @@ export function staminaAt(attempts, timeLeft, duration, isPractice = false) {
   return clamp(1 - exertion - elapsed, 0.2);
 }
 
-export function shotControl(shooter, stamina, number, difficulty, practice = false) {
-  const rules = RULES[difficulty] || RULES.normal;
+export function shotControl(shooter, stamina, sample, difficulty, practice = false) {
+  const rules = rulesFor(difficulty);
   const resilience = shooter.trait.type === 'mamba' ? 0.66 : 1;
   const burden = practice ? 0 : (1 - clamp(stamina)) * resilience * rules.fatigue;
   const speed = 1 + 0.34 * burden;
   const width = 1 - 0.43 * burden;
-  // Fixed while charging: readable, learnable and correctable every time.
-  const direction = Math.sin(number * 2.399 + 0.72) * 0.68 + Math.sin(number * 1.17) * 0.26;
-  const sway = practice ? 0 : direction * rules.sway * (0.65 + 0.70 * burden);
-  return { fill: shooter.fill / speed, zoneScale: width / speed, sway, jumpScale: 1 - 0.23 * burden };
+  const [lo, hi] = rules.lean;
+  const draw = clamp(sample);
+  const sign = draw < 0.5 ? -1 : 1;
+  const magnitude = lo + (hi - lo) * (draw < 0.5 ? draw * 2 : (draw - 0.5) * 2);
+  return {
+    fill: shooter.fill * CHARGE_SCALE / speed,
+    zoneScale: width / speed,
+    sway: sign * Math.min(0.96, magnitude),
+    aimCenter: rules.center,
+    jumpScale: 1 - 0.23 * burden,
+  };
 }
 
-export function aimAt(sway, shift, assisted = false) {
-  return clamp(sway * (assisted ? 0.32 : 1) + shift, -1, 1);
+export function aimAt(sway, shift) {
+  return clamp(sway + shift, -1, 1);
 }
 
-export function aimResidual(aim) {
+export function aimResidual(aim, center = AIM_CENTER) {
   const amount = Math.abs(aim);
-  return amount <= AIM_CENTER ? 0 : Math.sign(aim) * (amount - AIM_CENTER) / (1 - AIM_CENTER);
+  return amount <= center ? 0 : Math.sign(aim) * (amount - center) / (1 - center);
 }
 
 export function dragShift(dx, width) {

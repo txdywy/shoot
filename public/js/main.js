@@ -8,7 +8,7 @@ import {
   meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchAimedShot, G, BALL_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
-import { staminaAt, shotControl, aimAt, aimResidual, dragShift } from './control.js';
+import { staminaAt, shotControl, aimAt, aimResidual, dragShift, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
@@ -297,7 +297,7 @@ function startContest() {
   }
   const field = [{ id: app.shooter.id, me: true }, ...others.slice(0, 7).map((s) => ({ id: s.id, me: false }))];
   field.forEach((f) => {
-    if (!f.me) f.r1 = simulateRound(getShooter(f.id), rng).score;
+    if (!f.me) f.r1 = simulateRound(cpuShooter(getShooter(f.id), settings.difficulty), rng).score;
   });
   app.contest = { rng, field, phase: 'qualifying', finalists: null, tieGroup: null };
   showBoard('intro');
@@ -369,7 +369,7 @@ function showBoard(kind) {
     const myIdx = order.findIndex((e) => e.me);
     // 排在你前面的已经投完
     order.forEach((e, i) => {
-      if (!e.me && i < myIdx && e.r2 === undefined) e.r2 = simulateRound(getShooter(e.id), c.rng).score;
+      if (!e.me && i < myIdx && e.r2 === undefined) e.r2 = simulateRound(cpuShooter(getShooter(e.id), settings.difficulty), c.rng).score;
     });
     $('boardPhase').textContent = 'FINAL · 决赛';
     $('boardTitle').textContent = '冠军争夺战';
@@ -384,7 +384,7 @@ function showBoard(kind) {
   } else if (kind === 'final') {
     const order = c.finalOrder || finalOrder(c.finalists);
     order.forEach((e) => {
-      if (e.r2 === undefined) e.r2 = simulateRound(getShooter(e.id), c.rng).score;
+      if (e.r2 === undefined) e.r2 = simulateRound(cpuShooter(getShooter(e.id), settings.difficulty), c.rng).score;
     });
     const res = champion(order.map((e) => ({ ...e, score: e.r2 })));
     $('boardPhase').textContent = 'FINAL · 决赛成绩';
@@ -404,7 +404,7 @@ function showBoard(kind) {
         let tied = res.tie;
         let guard = 0;
         while (!winner && guard < 20) {
-          const ot = tied.map((t) => ({ ...t, score: simulateRound(getShooter(t.id), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
+          const ot = tied.map((t) => ({ ...t, score: simulateRound(cpuShooter(getShooter(t.id), settings.difficulty), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
           const r = champion(ot);
           winner = r.winner;
           tied = r.tie || tied;
@@ -446,7 +446,7 @@ function simulateFinalWithoutMe() {
   if (c.qualifyResult.tie) {
     // AI 争最后名额：直接模拟加赛
     const t = c.qualifyResult.tie;
-    const ot = t.players.map((p) => ({ ...p, ot: simulateRound(getShooter(p.id), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
+    const ot = t.players.map((p) => ({ ...p, ot: simulateRound(cpuShooter(getShooter(p.id), settings.difficulty), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
     ot.sort((a, b) => b.ot - a.ot);
     finalists = [...finalists, ...ot.slice(0, t.spots)];
   }
@@ -469,7 +469,7 @@ function afterRound() {
     if (q.tie && !q.tie.players.some((x) => x.me)) {
       // 第三名并列但跟你无关：AI 加赛决定
       const t = q.tie;
-      const ot = t.players.map((p) => ({ ...p, ot: simulateRound(getShooter(p.id), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
+      const ot = t.players.map((p) => ({ ...p, ot: simulateRound(cpuShooter(getShooter(p.id), settings.difficulty), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
       ot.sort((a, b) => b.ot - a.ot);
       q.finalists = [...q.finalists, ...ot.slice(0, t.spots)];
       q.tie = null;
@@ -480,7 +480,7 @@ function afterRound() {
     const t = c.qualifyResult.tie;
     const ot = t.players.map((p) => ({
       ...p,
-      ot: p.me ? score : simulateRound(getShooter(p.id), c.rng, { seconds: TIEBREAK_SECONDS.qualifying }).score,
+      ot: p.me ? score : simulateRound(cpuShooter(getShooter(p.id), settings.difficulty), c.rng, { seconds: TIEBREAK_SECONDS.qualifying }).score,
     }));
     // 加赛同分时你优先晋级（省去再加赛一轮）
     ot.sort((a, b) => b.ot - a.ot || (a.me ? -1 : b.me ? 1 : 0));
@@ -503,7 +503,7 @@ function afterRound() {
     const order = c.finalOrder;
     const top = Math.max(...order.map((e) => e.r2));
     const tied = order.filter((e) => e.r2 === top);
-    const ot = tied.map((e) => ({ ...e, ot: e.me ? score : simulateRound(getShooter(e.id), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
+    const ot = tied.map((e) => ({ ...e, ot: e.me ? score : simulateRound(cpuShooter(getShooter(e.id), settings.difficulty), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
     ot.sort((a, b) => b.ot - a.ot || (a.me ? -1 : 1));
     c.finalTieDone = true;
     c.finalTieWinner = ot[0];
@@ -530,8 +530,6 @@ function saveBest(score) {
 }
 
 // ---------- 一轮比赛 ----------
-const GRAB_SEC = 0.42;
-const MOVE_SEC = 1.0;
 
 function newGame(kind, seconds) {
   const round = new Round({ moneyRack: app.moneyRack, seconds });
@@ -545,6 +543,7 @@ function newGame(kind, seconds) {
     holding: false,
     holdStart: 0,
     clockAt: null,
+    biasSample: null,
     fatiguePct: -1,
     pointer: null,
     key: null,
@@ -570,16 +569,17 @@ function newGame(kind, seconds) {
 function eyeFor(spot) {
   const p = spotPosition(spot);
   const len = Math.hypot(p.x, p.z) || 1;
-  // 站在点上稍微往后一点，让球架进画面。眼睛高度 = 出手高度 - 起跳高度 - 球在头顶上方的高度，
-  // 这样在起跳最高点出手时，球正好在这位球员的出手高度
-  const m = motionOf(app.shooter);
-  return new THREE.Vector3(p.x + (p.x / len) * 0.35, app.shooter.release - m.jump - SET_ABOVE_EYE, p.z + (p.z / len) * 0.35);
+  const shooter = app.shooter;
+  const m = motionOf(shooter);
+  const distance = len + 0.35;
+  const handY = HAND_D * Math.tan((camera.fov * Math.PI) / 360) * 0.42 * (shooter.form?.setY ?? 1);
+  const baseY = baseEyeHeight(shooter.release, m.jump, HOOP_LOOK.y, distance + m.fade * 0.5, handY, HAND_D + 0.05);
+  return new THREE.Vector3(p.x * distance / len, baseY, p.z * distance / len);
 }
 
 // ---------- 投篮动作（第一人称） ----------
 // 真实的跳投：接球 → 下蹲蓄力（球落到胸前）→ 蹬地起跳，球举到额头上方 → 在跳到最高点附近出手 → 落地。
 // 起跳时机按“理想出手时间正好是跳到最高点”来算，所以看着镜头升到顶再松手就是最准的节奏。
-const SET_ABOVE_EYE = 0.16;
 const DEFAULT_MOTION = { dip: 0.06, jump: 0.2, fade: 0 };
 function motionOf(s) {
   return s.motion || DEFAULT_MOTION;
@@ -588,10 +588,7 @@ function motionPlan(s, fill = s.fill, jumpScale = 1) {
   const base = motionOf(s);
   const m = { ...base, jump: base.jump * jumpScale };
   const target = holdForValue(s.target, fill);
-  const v0 = Math.sqrt(2 * G * m.jump);
-  const tUp = v0 / G;
-  const takeoff = Math.max(0.1, target - tUp);
-  return { ...m, target, v0, tUp, takeoff, air: 2 * tUp };
+  return { ...m, target, ...jumpTiming(target, m.jump, G) };
 }
 const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -618,7 +615,7 @@ function motionAt(plan, t, rel) {
   if (ta < plan.air) {
     dy = plan.v0 * ta - 0.5 * G * ta * ta;
     back = plan.fade * smooth(ta / plan.air);
-    lift = 0.25 + 0.75 * smooth(ta / (plan.tUp * 1.05));
+    lift = 0.25 + 0.75 * smooth(ta / plan.tUp);
     return { dy, back, lift, dip: 0, done: false };
   }
   // 落地缓冲
@@ -878,8 +875,8 @@ function updateHint() {
   const hint = $('hintBar');
   const show = !settings.hintSeen && app.game && app.game.started;
   if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
-    ? '按住蓄力，左右拖动对准，绿区松手'
-    : '空格蓄力，← / → 微调，绿区松手';
+    ? '每球会偏一侧：按住并拖回中间，绿区松手'
+    : '按住空格，用 ← / → 拉回中间，绿区松手';
   hint.classList.toggle('show', !!show);
 }
 
@@ -988,10 +985,17 @@ const aimValue = (g) => aimAt(g.control.sway, g.aimShift);
 function updateAim(g, force = false) {
   const aim = aimValue(g);
   const rounded = Math.round(aim * 100);
-  if (!force && g.lastAim === rounded) return;
+  const centered = aimResidual(aim, g.control.aimCenter) === 0;
+  if (!force && g.lastAim === rounded && g.lastAimCentered === centered) return;
   g.lastAim = rounded;
+  g.lastAimCentered = centered;
   const panel = $('aimMeter');
-  const centered = aimResidual(aim) === 0;
+  const zone = panel.querySelector('.aim-track i');
+  if (force && zone) {
+    const half = (g.control.aimCenter * 100) / 2.2;
+    zone.style.width = `${2 * half}%`;
+    zone.style.marginLeft = `${-half}%`;
+  }
   panel.style.setProperty('--aim-pos', `${50 + rounded / 2.2}%`);
   panel.dataset.centered = String(centered);
   panel.dataset.correction = centered ? '已对准' : aim < 0 ? '向右微调 →' : '← 向左微调';
@@ -1012,7 +1016,7 @@ function startHold(at = now()) {
   g.holding = true;
   g.holdStart = at;
   const s = app.shooter;
-  g.control = shotControl(s, getStamina(g), g.kind === 'practice' ? g.practiceShots : g.round.attempts,
+  g.control = shotControl(s, getStamina(g), drawBias(g),
     settings.difficulty, g.kind === 'practice');
   g.shotContext = { ...currentContext(g), ...g.control };
   g.aimShift = 0;
@@ -1132,9 +1136,16 @@ function shoot(g, hold) {
   const ctx = g.shotContext;
   const judge = judgeRelease(hold, s, ctx);
   const err = releaseErrors(judge, s);
-  const aim = aimResidual(aimValue(g));
-  // 出手点：手里球当前的世界坐标
-  world.handBall.getWorldPosition(tmpV);
+  const aim = aimResidual(aimValue(g), g.control.aimCenter);
+  const centered = aim === 0;
+  const perfect = judge.grade === 'perfect' && centered;
+  // 用真实松手时间计算手和镜头的位置，避免低帧率时取到上一帧的出手高度。
+  const pose = motionAt(g.motion.plan, hold, null);
+  const hp = handPose();
+  chargeBallPosition(tmpV, s, hp, pose);
+  placeCamera(motionCamera(camTmp, g.camPos, pose));
+  camera.updateMatrixWorld(true);
+  camera.localToWorld(tmpV);
   const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
   const { velocity, spin } = launchAimedShot(from, s.arc, err, aim);
   const ballType = ctx.ballType;
@@ -1151,7 +1162,8 @@ function shoot(g, hold) {
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.flying.push({ slot, shot, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  g.biasSample = null;
+  g.flying.push({ slot, shot, aim, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
 
@@ -1162,15 +1174,15 @@ function shoot(g, hold) {
   const mark = $('meterMark');
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
-  m.classList.add(judge.grade === 'perfect' ? 'perfect' : judge.grade === 'good' ? 'good' : 'bad');
+  const cls = perfect ? 'perfect' : centered && judge.grade === 'good' ? 'good' : 'bad';
+  m.classList.add(cls);
   setTimeout(() => {
     if (app.game === g && !g.holding) m.classList.remove('show');
   }, 450);
-  const cls = judge.grade === 'perfect' ? 'perfect' : judge.grade === 'good' ? 'good' : 'bad';
   const aimLabel = aim !== 0 ? (aim < 0 ? ' · 偏左' : ' · 偏右') : '';
   feedback((judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade]) + aimLabel, cls);
-  sfx.release(judge.grade === 'perfect');
-  vibrate(judge.grade === 'perfect' ? 18 : 8);
+  sfx.release(perfect);
+  vibrate(perfect ? 18 : 8);
 
   // 下一个球
   if (g.kind === 'practice') {
@@ -1181,11 +1193,11 @@ function shoot(g, hold) {
     if (g.round.allTaken) {
       g.readyAt = Infinity;
     } else if (g.round.rackFinished) {
-      g.readyAt = now() + MOVE_SEC + 0.15;
+      g.readyAt = now() + MOVE_SEC + MOVE_LEAD_SEC;
       const eye = eyeFor(g.round.currentSpot);
       setTimeout(() => {
         if (app.game === g) moveCamera(g, eye);
-      }, 180);
+      }, 1000 * MOVE_LEAD_SEC);
       world.setHandBall(g.round.currentBall.type);
       updateSpotLabel();
     } else {
@@ -1399,6 +1411,31 @@ function syncRoundTime(g, at) {
   }
 }
 
+function chargeBallPosition(out, shooter, hp, motion) {
+  const lift = motion?.lift ?? 0;
+  const dip = motion?.dip ?? 0;
+  const form = shooter.form || {};
+  const setX = Math.abs(form.setX ?? 0.06);
+  const setY = form.setY ?? 1;
+  const height = form.oneMotion ? smooth(lift) : lift * lift;
+  return out.set(
+    shotHandSign(shooter) * hp.hw * (0.3 - (0.3 - setX) * smooth(lift)),
+    hp.hh * (-0.62 - 0.12 * dip + (0.62 + 0.42 * setY) * height),
+    -HAND_D - 0.05 * lift,
+  );
+}
+
+function motionCamera(out, base, motion, bob = 0) {
+  out.copy(base);
+  out.y += bob + (motion?.dy ?? 0);
+  if (motion?.back) {
+    const len = Math.hypot(out.x, out.z) || 1;
+    out.x += out.x / len * motion.back;
+    out.z += out.z / len * motion.back;
+  }
+  return out;
+}
+
 function stepGame(g, dt) {
   const s = app.shooter;
   const at = now();
@@ -1429,13 +1466,8 @@ function stepGame(g, dt) {
     setMeterFill(Math.min(100, (v / 1.12) * 100));
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
-    const D = mo ? mo.dip : 0;
-    const fm = s.form || {};
-    const setX = fm.setX ?? 0.06;
-    const setY = fm.setY ?? 1;
-    const Lc = fm.oneMotion ? smooth(L) : L * L;
     hb.visible = true;
-    hb.position.set(hp.hw * (0.3 - (0.3 - setX) * smooth(L)), hp.hh * (-0.62 - 0.12 * D + (0.62 + 0.42 * setY) * Lc), -HAND_D - 0.05 * L);
+    chargeBallPosition(hb.position, s, hp, mo);
     hb.rotation.x = -L * 0.9;
     world.arms.hold(hb.position, BALL_R * hb.scale.x, L);
     if (hold >= overTime(g.control.fill)) shoot(g, overTime(g.control.fill));
@@ -1445,7 +1477,7 @@ function stepGame(g, dt) {
     if (g.kind === 'practice' || g.round.currentBall) {
       if (!hb.visible) hb.rotation.set(Math.random() * 6, Math.random() * 6, 0);
       hb.visible = true;
-      hb.position.set(hp.hw * (0.3 + (1 - ready) * 0.5), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(now() * 3) * 0.003, -HAND_D);
+      hb.position.set(shotHandSign(s) * hp.hw * (0.3 + (1 - ready) * 0.5), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(now() * 3) * 0.003, -HAND_D);
       world.arms.hold(hb.position, BALL_R * hb.scale.x, 0);
     }
   } else {
@@ -1454,18 +1486,7 @@ function stepGame(g, dt) {
   }
   world.armPose.hp = hp;
   world.armPose.d = HAND_D;
-  camTmp.copy(g.camPos);
-  camTmp.y += stepBob;
-  if (mo) {
-    camTmp.y += mo.dy;
-    if (mo.back) {
-      // 后仰：沿着离开篮筐的方向退
-      const len = Math.hypot(camTmp.x, camTmp.z) || 1;
-      camTmp.x += (camTmp.x / len) * mo.back;
-      camTmp.z += (camTmp.z / len) * mo.back;
-    }
-  }
-  placeCamera(camTmp);
+  placeCamera(motionCamera(camTmp, g.camPos, mo, stepBob));
 
   // 飞行的球：固定步长物理
   for (let i = g.flying.length - 1; i >= 0; i -= 1) {

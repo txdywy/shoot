@@ -52,9 +52,10 @@ async function hold(page, ms) {
 }
 
 async function targetMs(page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const s = window.__shoot.app.shooter;
-    return s.fill * Math.pow(s.target, 1 / 1.25) * 1000;
+    const { CHARGE_SCALE } = await import('/js/control.js');
+    return s.fill * CHARGE_SCALE * Math.pow(s.target, 1 / 1.25) * 1000;
   });
 }
 

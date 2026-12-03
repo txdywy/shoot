@@ -1,4 +1,4 @@
-// 第一人称双手：右手托球、左手扶球，举球、出手、手腕下压随球，然后放下。
+// 第一人称双手：惯用手托球和出手，另一只手扶球，然后放下。
 // 手臂用两段骨骼的 IK：肩膀在画面下方角落，手腕跟着球走，手肘自然弯曲。
 // 每位球员的出手点、手肘外张、随球停留时间不同；肤色、纹身、护腕、护臂也不同（只用球队配色，不用队标）。
 // 全部挂在相机上，坐标是相机空间（x 右、y 上、-z 前）。
@@ -275,12 +275,24 @@ export function createArms(camera) {
   };
   const R = side('right');
   const L = side('left');
+  // R/L 始终是身体两侧。只交换投篮角色，不镜像手掌网格、纹身或护腕文字。
+  let shooting = R;
+  let guide = L;
+  let handSign = 1;
   let form = DEFAULT_FORM;
   let bandKind = null;
   const owned = [];
 
   function setShooter(s) {
     form = s.form || DEFAULT_FORM;
+    const nextSign = s.shootHand === 'left' ? -1 : 1;
+    if (handSign !== nextSign) {
+      handSign = nextSign;
+      shooting = handSign === 1 ? R : L;
+      guide = handSign === 1 ? L : R;
+      R.init = false;
+      L.init = false;
+    }
     const look = s.look || { skin: '#a0673c', tattoo: {}, band: null, sleeve: null };
     owned.forEach((t) => t.dispose());
     owned.length = 0;
@@ -335,7 +347,7 @@ export function createArms(camera) {
     st.mode = 'follow';
     st.t = 0;
     relB.copy(B);
-    relW.copy(R.W);
+    relW.copy(shooting.W);
   }
   function hide() {
     // 随球动作自己会收尾，不打断
@@ -407,29 +419,29 @@ export function createArms(camera) {
 
     if (st.mode === 'hold') {
       const l = smooth(lift);
-      // 右手：从球的右侧慢慢转到球的下后方托住；左手扶在左侧
-      R.W.set(B.x + r * (1.05 - 0.9 * l), B.y - r * (0.45 + 0.8 * l), B.z + r * (0.35 + 0.35 * l));
-      R.palm.set(B.x - R.W.x, B.y - R.W.y, B.z - R.W.z);
-      R.fingers.set(-0.15 * (1 - l), 0.55 + 0.25 * l, -0.8);
-      L.W.set(B.x - r * 1.12, B.y - r * 0.3, B.z + r * 0.25);
-      L.palm.set(1, 0.1, -0.1);
-      L.fingers.set(0.1, 0.85, -0.5);
+      // 惯用手逐渐转到球的下后方托住；辅助扶球手留在另一侧
+      shooting.W.set(B.x + handSign * r * (1.05 - 0.9 * l), B.y - r * (0.45 + 0.8 * l), B.z + r * (0.35 + 0.35 * l));
+      shooting.palm.set(B.x - shooting.W.x, B.y - shooting.W.y, B.z - shooting.W.z);
+      shooting.fingers.set(-handSign * 0.15 * (1 - l), 0.55 + 0.25 * l, -0.8);
+      guide.W.set(B.x - handSign * r * 1.12, B.y - r * 0.3, B.z + r * 0.25);
+      guide.palm.set(handSign, 0.1, -0.1);
+      guide.fingers.set(handSign * 0.1, 0.85, -0.5);
     } else if (st.mode === 'follow') {
-      // 出手：右臂向篮筐方向伸直，手腕下压（"鹅颈"），停住一会儿再放下
+      // 出手：投篮手向篮筐方向伸直，手腕下压（"鹅颈"），停住一会儿再放下
       const p = smooth(st.t / 0.14);
       const hold = form.follow;
       const down = smooth((st.t - 0.14 - hold) / 0.35);
-      R.W.copy(relW);
-      R.W.y += r * (2.0 * p) - down * hp.hh * 1.2;
-      R.W.z -= r * (1.6 + form.push * 2) * p;
-      R.W.x -= r * 0.15 * p;
+      shooting.W.copy(relW);
+      shooting.W.y += r * (2.0 * p) - down * hp.hh * 1.2;
+      shooting.W.z -= r * (1.6 + form.push * 2) * p;
+      shooting.W.x -= handSign * r * 0.15 * p;
       // 掌心从朝篮筐转到朝下，手指从朝上压到朝前下方（掌心和手指方向不能平行）
-      R.palm.set(0, 0.3 - 1.3 * p, -1 + 1.3 * p);
-      R.fingers.set(0, 1 - 1.5 * p, -0.2 - 0.8 * p);
-      // 左手扶球的手停在原处、张开，然后放下
-      L.W.set(relB.x - r * 1.15, relB.y - r * 0.3 - down * hp.hh * 1.2 - p * r * 0.2, relB.z + r * 0.25);
-      L.palm.set(1, 0.3 * p, -0.1);
-      L.fingers.set(0.1 + 0.2 * p, 0.85, -0.5);
+      shooting.palm.set(0, 0.3 - 1.3 * p, -1 + 1.3 * p);
+      shooting.fingers.set(0, 1 - 1.5 * p, -0.2 - 0.8 * p);
+      // 辅助扶球手停在原处、张开，然后放下
+      guide.W.set(relB.x - handSign * r * 1.15, relB.y - r * 0.3 - down * hp.hh * 1.2 - p * r * 0.2, relB.z + r * 0.25);
+      guide.palm.set(handSign, 0.3 * p, -0.1);
+      guide.fingers.set(handSign * (0.1 + 0.2 * p), 0.85, -0.5);
       if (st.t > 0.14 + hold + 0.4) st.mode = 'down';
     } else {
       R.W.y -= dt * hp.hh * 3;
@@ -452,8 +464,8 @@ export function createArms(camera) {
     const la = handD * 0.62;
     const lb = handD * 0.58;
     const flare = form.elbow;
-    solve(R, la, lb, pole.set(0.3 + flare * 1.3, -1, 0.25));
-    solve(L, la, lb, tmp2.set(-0.9, -1, 0.2));
+    solve(shooting, la, lb, pole.set(handSign * (0.3 + flare * 1.3), -1, 0.25));
+    solve(guide, la, lb, tmp2.set(-handSign * 0.9, -1, 0.2));
     [R, L].forEach((a) => {
       placeSeg(a.upper, a.S, a.E, r * 0.78, 0.90);
       a.elbow.position.copy(a.E);
