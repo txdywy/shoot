@@ -72,14 +72,12 @@ export function zoneFor(shooter, ctx = {}) {
   if (t === 'money' && ctx.ballType === 'money') zone *= 1.3;
   if (t === 'killer' && ctx.missedLast) zone *= 1.3;
   if (t === 'clutch' && ctx.timeLeft !== undefined && ctx.timeLeft <= 15) zone *= 1.3;
-  // 疲劳：越往后的点窗口越小（科比不受影响）
-  if (t !== 'mamba' && ctx.spotIndex) zone *= 1 - Math.min(6, ctx.spotIndex) * 0.018;
-  return zone;
+  return zone * (ctx.zoneScale ?? 1);
 }
 
 // 判定一次出手。holdSec 是按住的时长。返回 timing（单位：半个窗口，0 最准，负数偏早）
 export function judgeRelease(holdSec, shooter, ctx = {}) {
-  const targetSec = holdForValue(shooter.target, shooter.fill);
+  const targetSec = holdForValue(shooter.target, ctx.fill ?? shooter.fill);
   const zone = zoneFor(shooter, ctx);
   const errMs = (holdSec - targetSec) * 1000;
   const timing = errMs / (zone / 2);
@@ -207,7 +205,7 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }) {
   const th = (arcDeg * Math.PI) / 180;
   let lo = 2;
   let hi = 25;
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     const mid = (lo + hi) / 2;
     if (flightReach(from, ux, uz, mid, th, RIM_H) < d) lo = mid;
     else hi = mid;

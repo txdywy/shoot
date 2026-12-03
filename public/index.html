@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#050a18" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -10,7 +10,7 @@
   <meta name="description" content="SHOOT 三分大赛：选一位 NBA 传奇射手，按全明星三分大赛规则，在浏览器里投 70 秒三分。" />
   <title>SHOOT 三分大赛</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=1" />
+  <link rel="stylesheet" href="css/style.css?v=2" />
 </head>
 <body>
   <canvas id="gl"></canvas>
@@ -42,6 +42,7 @@
         <button class="chip" id="musicBtn">音乐 开</button>
         <button class="chip" id="rulesBtn">规则</button>
       </div>
+      <p class="audio-note">轻点页面后播放音乐与音效</p>
     </div>
   </section>
 
@@ -56,7 +57,8 @@
         <li><b>超远球 3 分：</b>2、3 号点之间和 3、4 号点之间各一个，离三分线约 6 英尺。</li>
         <li><b>70 秒：</b>总共 27 个球，满分 40 分。球离手时还没响哨就算。</li>
         <li><b>赛制：</b>首轮 8 人，前三名进决赛，决赛按首轮分数从低到高出场。平分加赛（首轮 30 秒，决赛 60 秒）。</li>
-        <li><b>操作：</b>按住屏幕（电脑按住空格）开始投篮动作，力度条升到绿区时松手。越靠近亮线越准，偏早会投短，偏晚会投长。</li>
+        <li><b>操作：</b>按住屏幕（电脑按住空格）开始投篮动作，力度条升到绿区时松手。越靠近亮线越准，偏早会投短，偏晚会投长。按住时可左右微拖，把横向标记对准中心再松手；键盘用方向键微调。</li>
+        <li><b>体力：</b>比赛越往后，力度条越快、绿区越窄。每轮恢复满体力。自由练习不消耗体力。</li>
       </ul>
       <button class="btn primary" data-action="back-home">知道了</button>
     </div>
@@ -104,6 +106,10 @@
         <div class="label">得分</div>
         <div class="value" id="hudScore">0</div>
       </div>
+      <div class="hud-stamina" id="stamina" data-tired="false" hidden>
+        <div class="stamina-label"><span>体力</span><b id="staminaPct">100%</b></div>
+        <progress id="staminaBar" max="100" value="100" aria-label="体力"></progress>
+      </div>
       <div class="hud-time">
         <div class="label" id="hudTimeLabel">剩余</div>
         <div class="value" id="hudTime">70.0</div>
@@ -112,7 +118,7 @@
     </div>
     <div class="hud-dots" id="hudDots"></div>
     <div class="hud-spot" id="hudSpot"></div>
-    <div class="hud-jersey"><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
+    <div class="hud-jersey"><div id="hudPortrait" class="hud-portrait" aria-hidden="true"></div><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
     <div class="hud-streak" id="hudStreak"></div>
     <div class="meter" id="meter">
       <div class="meter-zone" id="meterZone"></div>
@@ -120,10 +126,13 @@
       <div class="meter-fill" id="meterFill"></div>
       <div class="meter-mark" id="meterMark"></div>
     </div>
+    <div class="aim-meter" id="aimMeter" aria-hidden="true">
+      <span>左右瞄准</span><div class="aim-track"><i></i><b id="aimMark"></b></div>
+    </div>
     <div class="feedback" id="feedback"></div>
     <div class="popups" id="popups"></div>
     <div class="countdown" id="countdown"></div>
-    <div class="hint-bar" id="hintBar">按住屏幕开始投篮，力度条到绿区时松手</div>
+    <div class="hint-bar" id="hintBar">按住蓄力 · 左右微拖对准 · 绿区松手</div>
     <div class="practice-bar" id="practiceBar">
       <div class="practice-stats" id="practiceStats"></div>
       <div class="practice-spots" id="practiceSpots"></div>
@@ -158,6 +167,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=1"></script>
+  <script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

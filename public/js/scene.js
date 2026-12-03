@@ -1,6 +1,6 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
-import { buildArena, shotClock } from './arena.js';
+import { boxByMaterial, buildArena, shotClock } from './arena.js';
 import { createArms } from './arms.js';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
@@ -546,7 +546,7 @@ export function createWorld(canvas) {
   const padFace = new THREE.MeshLambertMaterial({ map: padTex });
   // 底座（前面和侧面印图案）
   const baseZ = BASELINE_Z - 2.75;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 2.3), [padFace, padFace, pad, pad, padFace, pad]);
+  const base = boxByMaterial(1.5, 1.15, 2.3, [padFace, padFace, pad, pad, padFace, pad]);
   base.position.set(0, 0.575, baseZ);
   hoop.add(base);
   // 立柱、悬臂和斜撑（外面裹着蓝色护垫）
@@ -694,6 +694,7 @@ export function createWorld(canvas) {
   scene.add(racksGroup);
   let rackBalls = []; // [spotIndex][ballIndex] => mesh
   const S = shared();
+  const rackMatrix = new THREE.Matrix4();
 
   function frameFor(spot) {
     const p = spotPosition(spot);
@@ -704,6 +705,8 @@ export function createWorld(canvas) {
   }
 
   function setRacks(spots) {
+    // Release per-rack instance buffers before another round builds new racks.
+    racksGroup.traverse((node) => { if (node.isInstancedMesh) node.dispose(); });
     while (racksGroup.children.length) racksGroup.remove(racksGroup.children[0]);
     rackBalls = [];
     spots.forEach((spot, si) => {
@@ -716,19 +719,16 @@ export function createWorld(canvas) {
         g.position.set(cx, 0, cz);
         g.rotation.y = Math.atan2(f.x, f.z);
         // 斜放的球架：靠近球员的一端低
-        const railL = new THREE.Mesh(S.railGeo, S.rackMat);
-        railL.position.set(-0.1, 0.78, 0.15);
-        railL.rotation.x = 0.09;
-        const railR = railL.clone();
-        railR.position.x = 0.1;
-        g.add(railL, railR);
-        [-0.48, 0.78].forEach((z) => {
-          [-0.12, 0.12].forEach((x) => {
-            const leg = new THREE.Mesh(S.legGeo, S.rackDark);
-            leg.position.set(x, 0.4, z);
-            g.add(leg);
-          });
-        });
+        const rails = new THREE.InstancedMesh(S.railGeo, S.rackMat, 2);
+        const legs = new THREE.InstancedMesh(S.legGeo, S.rackDark, 4);
+        rackMatrix.makeRotationX(0.09);
+        rails.setMatrixAt(0, rackMatrix.setPosition(-0.1, 0.78, 0.15));
+        rails.setMatrixAt(1, rackMatrix.setPosition(0.1, 0.78, 0.15));
+        let leg = 0;
+        for (const z of [-0.48, 0.78]) {
+          for (const x of [-0.12, 0.12]) legs.setMatrixAt(leg++, rackMatrix.makeTranslation(x, 0.4, z));
+        }
+        g.add(rails, legs);
         if (spot.moneyRack) {
           const tag = new THREE.Mesh(S.tagGeo, S.tagMat);
           tag.position.set(0, 0.62, -0.5);
