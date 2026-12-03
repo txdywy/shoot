@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
+import worker from '../../src/index.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../public');
@@ -14,16 +15,43 @@ const out = path.join(here, 'out');
 fs.mkdirSync(out, { recursive: true });
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webp': 'image/webp' };
-const server = http.createServer((req, res) => {
-  const url = decodeURIComponent(req.url.split('?')[0]);
-  let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+// Exercise the production Worker for MP3 requests, including native Range
+// seeks to the rim cue, instead of a static server that ignores bytes ranges.
+function assetPath(url) {
+  const pathname = decodeURIComponent(url.pathname);
+  const file = path.resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
+  return file.startsWith(root + path.sep) && fs.existsSync(file) && !fs.statSync(file).isDirectory() ? file : null;
+}
+const server = http.createServer(async (req, res) => {
+  const addr = 'http://127.0.0.1:' + server.address().port;
+  const url = new URL(req.url, addr);
+  const file = assetPath(url);
+  if (!file) {
     res.writeHead(404);
     res.end('not found');
     return;
   }
-  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  if (url.pathname.startsWith('/audio/')) {
+    try {
+      const audio = await worker.fetch(new Request(url, {headers:req.headers, method:req.method}), {
+        ASSETS: { async fetch(input) {
+          const data = await fs.promises.readFile(file);
+          return new Response(input.method === 'HEAD' ? null : data, {headers:{
+            'Content-Type':'audio/mpeg', 'Content-Length':String(data.length),
+          }});
+        }},
+      });
+      const body = Buffer.from(await audio.arrayBuffer());
+      res.writeHead(audio.status, Object.fromEntries(audio.headers));
+      res.end(body);
+    } catch (error) {
+      res.writeHead(500);
+      res.end(String(error));
+    }
+  } else {
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
@@ -263,6 +291,10 @@ async function run(viewport, label) {
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
   await hold(page, t2);
+  // Let the real shot finish before the simultaneous independent clip checks.
+  // Otherwise a real bounce/rim contact may restart a clip while its initial
+  // seek is still in progress on a loaded software renderer.
+  await page.waitForFunction(() => window.__shoot.app.game.flying.length === 0, null, {timeout:16000});
   // Use ordinary physics, not injected sound events. With audible fixed files
   // the HTML player clock must enter the sample for each kind of contact.
   await page.evaluate(async () => {
@@ -287,7 +319,10 @@ async function run(viewport, label) {
   await page.waitForFunction(() => {
     const court=window.readCourtSoundStatus();
     return ['board','bounce','rim','swish'].every(key=>court?.[key]?.lastAudible>0);
-  },null,{timeout:12000});
+  },null,{timeout:12000}).catch(async error => {
+    const state = await page.evaluate(() => window.readCourtSoundStatus());
+    throw new Error(label + ' standalone physics sounds: ' + JSON.stringify(state), {cause:error});
+  });
   await page.waitForTimeout(2500);
   const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
   if (ps !== 1) throw new Error(`practice shots ${ps}`);
