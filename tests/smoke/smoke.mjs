@@ -1,0 +1,146 @@
+// 浏览器冒烟测试：起一个静态服务器，用无头 Chromium 模拟手机打开游戏，
+// 走一遍 选人 → 花球架 → 上场 → 投篮 → 一轮结束 → 榜单，以及自由练习。
+// 有任何页面报错就失败。截图存到 tests/smoke/out/。
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices } from 'playwright';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../../public');
+const out = path.join(here, 'out');
+fs.mkdirSync(out, { recursive: true });
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split('?')[0]);
+  let file = path.join(root, url === '/' ? 'index.html' : url);
+  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404);
+    res.end('not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
+const errors = [];
+function watch(page, label) {
+  page.on('pageerror', (e) => errors.push(`[${label}] pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`[${label}] console: ${m.text()}`);
+  });
+}
+
+async function hold(page, ms) {
+  const box = await page.locator('#touch').boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height * 0.6;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+}
+
+async function targetMs(page) {
+  return page.evaluate(() => {
+    const s = window.__shoot.app.shooter;
+    return s.fill * Math.pow(s.target, 1 / 1.25) * 1000;
+  });
+}
+
+async function run(viewport, label) {
+  const ctx = await browser.newContext(viewport);
+  const page = await ctx.newPage();
+  watch(page, label);
+  await page.goto(base);
+  await page.waitForSelector('#home.show', { timeout: 20000 });
+  await page.screenshot({ path: path.join(out, `${label}-1-home.png`) });
+
+  // 三分大赛
+  await page.click('[data-action="contest"]');
+  await page.waitForSelector('#select.show');
+  await page.screenshot({ path: path.join(out, `${label}-2-select.png`) });
+  await page.locator('.shooter-card').first().click();
+  await page.waitForSelector('#money.show');
+  await page.screenshot({ path: path.join(out, `${label}-3-money.png`) });
+  await page.click('[data-action="money-go"]');
+  await page.waitForSelector('#board.show');
+  await page.screenshot({ path: path.join(out, `${label}-4-board.png`) });
+  await page.click('[data-action="board-next"]');
+  await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.started, null, { timeout: 10000 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(out, `${label}-5-play.png`) });
+
+  // 投 3 个球
+  const t = await targetMs(page);
+  for (let i = 0; i < 3; i += 1) {
+    await page.waitForFunction(() => {
+      const g = window.__shoot.app.game;
+      return g && performance.now() / 1000 >= g.readyAt;
+    }, null, { timeout: 5000 });
+    await hold(page, t);
+    if (i === 0) {
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: path.join(out, `${label}-6-flight.png`) });
+    }
+  }
+  await page.waitForTimeout(2500);
+  const st = await page.evaluate(() => {
+    const r = window.__shoot.app.game.round;
+    return { attempts: r.attempts, resolved: r.results.filter((x) => x.made !== null).length, score: r.score };
+  });
+  console.log(label, 'after 3 shots', st);
+  if (st.attempts !== 3) throw new Error(`expected 3 attempts, got ${st.attempts}`);
+  if (st.resolved !== 3) throw new Error(`expected 3 resolved shots, got ${st.resolved}`);
+
+  // 快进到时间结束
+  await page.evaluate(() => {
+    window.__shoot.app.game.round.timeLeft = 0.2;
+  });
+  await page.waitForSelector('#roundEnd.show', { timeout: 8000 });
+  await page.screenshot({ path: path.join(out, `${label}-7-end.png`) });
+  await page.click('[data-action="end-next"]');
+  await page.waitForSelector('#board.show');
+  await page.screenshot({ path: path.join(out, `${label}-8-r1.png`) });
+
+  // 自由练习
+  await page.evaluate(() => document.querySelector('[data-action="back-home"], [data-action="contest"]'));
+  await page.goto(base);
+  await page.waitForSelector('#home.show', { timeout: 20000 });
+  await page.click('[data-action="practice"]');
+  await page.locator('.shooter-card').nth(5).click();
+  await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.kind === 'practice');
+  await page.waitForTimeout(600);
+  const t2 = await targetMs(page);
+  await hold(page, t2);
+  await page.waitForTimeout(2500);
+  const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
+  if (ps !== 1) throw new Error(`practice shots ${ps}`);
+  await page.locator('#practiceSpots button').nth(2).click();
+  await page.waitForTimeout(1300);
+  await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });
+  await ctx.close();
+}
+
+try {
+  await run({ ...devices['iPhone 13'] }, 'phone');
+  await run({ viewport: { width: 1280, height: 760 } }, 'desktop');
+} finally {
+  await browser.close();
+  server.close();
+}
+
+if (errors.length) {
+  console.error(errors.join('\n'));
+  process.exit(1);
+}
+console.log('smoke ok');

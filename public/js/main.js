@@ -1,0 +1,1215 @@
+import { createWorld } from './scene.js';
+import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
+import {
+  Round, buildSpots, ROUND_SECONDS, TIEBREAK_SECONDS, qualify, finalOrder, champion, rank,
+  makeRng, simulateRound, totalBalls,
+} from './contest.js';
+import {
+  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchVelocity,
+  createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
+} from './shot.js';
+import { drawJersey, jerseyDataUrl } from './jersey.js';
+import { sfx, unlockAudio, setSound, vibrate } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- 设置与存档 ----------
+const store = {
+  get(k, d) {
+    try {
+      const v = localStorage.getItem('shoot.' + k);
+      return v === null ? d : JSON.parse(v);
+    } catch (e) {
+      return d;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem('shoot.' + k, JSON.stringify(v));
+    } catch (e) {
+      /* 无痕模式等情况下存不了 */
+    }
+  },
+};
+const settings = {
+  difficulty: store.get('difficulty', 'normal'),
+  sound: store.get('sound', true),
+  hintSeen: store.get('hintSeen', false),
+};
+setSound(settings.sound);
+
+// ---------- 3D ----------
+const canvas = $('gl');
+let world;
+try {
+  world = createWorld(canvas);
+} catch (e) {
+  $('loading').querySelector('.loading-text').textContent = '这个浏览器打不开 3D 画面，请换用最新版浏览器试试。';
+  throw e;
+}
+const { THREE, camera } = world;
+const HOOP_LOOK = new THREE.Vector3(0, 2.95, 0);
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  world.resize(w, h);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+resize();
+
+// ---------- 屏幕切换 ----------
+const SCREENS = ['loading', 'home', 'rules', 'select', 'money', 'board', 'pause', 'roundEnd'];
+function show(id) {
+  SCREENS.forEach((s) => $(s).classList.toggle('show', s === id));
+}
+function showHud(on) {
+  $('hud').classList.toggle('show', on);
+  $('touch').classList.toggle('show', on);
+}
+
+// ---------- 状态 ----------
+const app = {
+  screen: 'home',
+  mode: null, // 'contest' | 'practice'
+  shooter: SHOOTERS[0],
+  moneyRack: 2,
+  contest: null,
+  game: null, // 当前这一轮
+};
+
+// ---------- 首页 ----------
+function refreshHome() {
+  const best = store.get('best', null);
+  $('homeBest').textContent = best ? `个人最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}` : '';
+  document.querySelectorAll('#diffSeg button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty));
+  $('soundBtn').textContent = settings.sound ? '声音 开' : '声音 关';
+}
+
+$('diffSeg').addEventListener('click', (e) => {
+  const d = e.target.dataset.diff;
+  if (!d) return;
+  settings.difficulty = d;
+  store.set('difficulty', d);
+  sfx.click();
+  refreshHome();
+});
+$('soundBtn').addEventListener('click', () => {
+  settings.sound = !settings.sound;
+  store.set('sound', settings.sound);
+  setSound(settings.sound);
+  refreshHome();
+});
+$('rulesBtn').addEventListener('click', () => show('rules'));
+
+// 所有 data-action 按钮
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  unlockAudio();
+  sfx.click();
+  const a = btn.dataset.action;
+  if (a === 'contest') {
+    app.mode = 'contest';
+    openSelect();
+  } else if (a === 'practice') {
+    app.mode = 'practice';
+    openSelect();
+  } else if (a === 'back-home') {
+    goHome();
+  } else if (a === 'back-select') {
+    openSelect();
+  } else if (a === 'money-go') {
+    startContest();
+  } else if (a === 'resume') {
+    resume();
+  } else if (a === 'restart') {
+    restartRound();
+  } else if (a === 'quit') {
+    goHome();
+  } else if (a === 'end-next') {
+    afterRound();
+  } else if (a === 'board-next') {
+    boardNext();
+  }
+});
+
+function goHome() {
+  stopGame();
+  app.screen = 'home';
+  showHud(false);
+  refreshHome();
+  show('home');
+}
+
+// ---------- 选球员 ----------
+const jerseyCache = {};
+function jerseyImg(s, back = true) {
+  const key = s.id + (back ? 'b' : 'f');
+  if (!jerseyCache[key]) jerseyCache[key] = jerseyDataUrl(s, { back, scale: 1 });
+  return jerseyCache[key];
+}
+
+function openSelect() {
+  app.screen = 'select';
+  $('selectTitle').textContent = app.mode === 'practice' ? '自由练习：选择射手' : '三分大赛：选择你的射手';
+  const grid = $('shooterGrid');
+  grid.innerHTML = '';
+  const bests = store.get('bests', {});
+  SHOOTERS.forEach((s) => {
+    const r = ratings(s);
+    const card = document.createElement('button');
+    card.className = 'shooter-card';
+    card.dataset.num = s.number;
+    card.style.setProperty('--c1', s.colors.base);
+    card.innerHTML = `
+      ${bests[s.id] ? `<span class="best">最佳 ${bests[s.id]}</span>` : ''}
+      <img alt="" src="${jerseyImg(s)}" />
+      <div class="cn">${s.nameCn}</div>
+      <div class="en">${s.nameEn}</div>
+      <div class="trait">${s.trait.name}</div>
+      <div class="style">${s.style}</div>
+      <div class="bars">
+        <div class="bar"><span>出手</span><i style="--w:${r.speed}%"></i></div>
+        <div class="bar"><span>稳定</span><i style="--w:${r.steady}%"></i></div>
+        <div class="bar"><span>弧度</span><i style="--w:${r.arc}%"></i></div>
+      </div>`;
+    card.addEventListener('click', () => {
+      unlockAudio();
+      sfx.click();
+      app.shooter = s;
+      if (app.mode === 'practice') startPractice();
+      else openMoney();
+    });
+    grid.appendChild(card);
+  });
+  show('select');
+  $('select').scrollTop = 0;
+}
+
+// ---------- 选花球架 ----------
+function openMoney() {
+  app.screen = 'money';
+  const s = app.shooter;
+  app.moneyRack = s.hotSpot;
+  $('moneyPlayer').innerHTML = `<img alt="" src="${jerseyImg(s)}" /><div class="t"><b>${s.nameCn}</b><span>${s.trait.name}：${s.trait.desc}</span></div>`;
+  drawMoneyCourt();
+  show('money');
+}
+
+function drawMoneyCourt() {
+  const svg = $('moneyCourt');
+  const s = app.shooter;
+  const sc = 10; // 1 米 = 10 单位
+  const toXY = (p) => [(p.x * sc).toFixed(1), (p.z * sc).toFixed(1)];
+  let html = `
+    <rect x="-80" y="-12" width="160" height="112" rx="6" fill="#c98b52" opacity="0.9"/>
+    <rect x="-24.4" y="-12" width="48.8" height="57.9" fill="#1d3e8a" opacity="0.9"/>
+    <path d="M -67.1 -12 L -67.1 27.2 A 72.4 72.4 0 0 0 67.1 27.2 L 67.1 -12" fill="none" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="0" cy="0" r="2.3" fill="none" stroke="#ff5a1f" stroke-width="1"/>
+    <line x1="-9" y1="-3.8" x2="9" y2="-3.8" stroke="#fff" stroke-width="1.2"/>`;
+  buildSpots(app.moneyRack).forEach((spot) => {
+    const [x, y] = toXY(spotPosition(spot));
+    if (spot.kind === 'deep') {
+      html += `<circle cx="${x}" cy="${y}" r="4" fill="#5cff3a" stroke="#fff" stroke-width="0.8"/><text x="${x}" y="${+y + 10}" font-size="5" fill="#fff" text-anchor="middle">超远 3 分</text>`;
+      return;
+    }
+    const on = spot.station === app.moneyRack;
+    const hot = spot.station === s.hotSpot;
+    html += `<g class="spot" data-station="${spot.station}">
+      <circle cx="${x}" cy="${y}" r="8" fill="${on ? '#ffd23f' : 'rgba(5,10,24,0.75)'}" stroke="${on ? '#fff' : '#ffd23f'}" stroke-width="1.2"/>
+      <text x="${x}" y="${+y + 2.2}" font-size="6.5" font-weight="900" fill="${on ? '#1a1300' : '#fff'}" text-anchor="middle">${spot.station + 1}</text>
+      ${hot ? `<text x="${x}" y="${+y - 10.5}" font-size="4.6" fill="#ffd23f" text-anchor="middle">顺手</text>` : ''}
+    </g>`;
+  });
+  svg.innerHTML = html;
+  svg.querySelectorAll('.spot').forEach((g) => {
+    g.addEventListener('click', () => {
+      app.moneyRack = +g.dataset.station;
+      sfx.click();
+      drawMoneyCourt();
+    });
+  });
+  $('moneyHint').innerHTML = `花球架放在 <b>${app.moneyRack + 1} 号位（${STATION_NAMES[app.moneyRack]}）</b>，这一架 5 个球每个 2 分。<br>标着“顺手”的是 ${s.nameCn} 最舒服的位置，判定窗口更大。`;
+}
+
+// ---------- 三分大赛流程 ----------
+function startContest() {
+  const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+  const rng = makeRng(seed);
+  const others = SHOOTERS.filter((s) => s.id !== app.shooter.id);
+  // 随机挑 7 位对手
+  for (let i = others.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [others[i], others[j]] = [others[j], others[i]];
+  }
+  const field = [{ id: app.shooter.id, me: true }, ...others.slice(0, 7).map((s) => ({ id: s.id, me: false }))];
+  field.forEach((f) => {
+    if (!f.me) f.r1 = simulateRound(getShooter(f.id), rng).score;
+  });
+  app.contest = { rng, field, phase: 'qualifying', finalists: null, tieGroup: null };
+  showBoard('intro');
+}
+
+function entryRow(entry, score, opts = {}) {
+  const s = getShooter(entry.id);
+  const cls = [entry.me ? 'me' : '', opts.out ? 'out' : '', opts.cut ? 'cut' : ''].join(' ');
+  const sc = score === null || score === undefined ? `<span class="sc wait">${opts.waitText || '待出场'}</span>` : `<span class="sc">${score}</span>`;
+  return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><img alt="" src="${jerseyImg(s)}" /><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${s.nameEn}</span></span>${sc}</li>`;
+}
+
+let boardAction = null;
+function showBoard(kind) {
+  const c = app.contest;
+  const list = $('boardList');
+  const btns = $('boardBtns');
+  showHud(false);
+  app.screen = 'board';
+  let html = '';
+  if (kind === 'intro') {
+    $('boardPhase').textContent = 'ROUND 1 · 首轮';
+    $('boardTitle').textContent = '8 位射手参赛';
+    $('boardSub').textContent = '首轮前三名进决赛。你第一个出场，其他人的成绩在你投完后揭晓。';
+    c.field.forEach((f) => {
+      html += entryRow(f, null, { waitText: f.me ? '马上出场' : '待出场' });
+    });
+    btns.innerHTML = '<button class="btn primary" data-action="board-next">上场投篮</button>';
+    boardAction = () => playRound('qualifying', ROUND_SECONDS);
+  } else if (kind === 'r1') {
+    const entries = c.field.map((f) => ({ ...f, score: f.r1 }));
+    const q = c.qualifyResult;
+    $('boardPhase').textContent = 'ROUND 1 · 首轮成绩';
+    const ranked = rank(entries);
+    const inFinal = (e) => q.finalists.some((x) => x.id === e.id);
+    const tied = (e) => q.tie && q.tie.players.some((x) => x.id === e.id);
+    ranked.forEach((e, i) => {
+      html += entryRow(e, e.score, { place: e.place, out: !inFinal(e) && !tied(e), cut: i === 2 });
+    });
+    const me = entries.find((e) => e.me);
+    if (q.tie && q.tie.players.some((x) => x.me)) {
+      $('boardTitle').textContent = '第三名同分，加赛！';
+      $('boardSub').textContent = `${q.tie.players.length} 人同为 ${q.tie.score} 分，争 ${q.tie.spots} 个决赛名额，加赛 30 秒。`;
+      btns.innerHTML = '<button class="btn primary" data-action="board-next">开始加赛</button>';
+      boardAction = () => playRound('tiebreak', TIEBREAK_SECONDS.qualifying);
+    } else if (inFinal(me)) {
+      $('boardTitle').textContent = '你进决赛了！';
+      $('boardSub').textContent = '决赛按首轮分数从低到高出场，三分大赛冠军就在这一轮。';
+      btns.innerHTML = '<button class="btn primary" data-action="board-next">进入决赛</button>';
+      boardAction = () => showBoard('finalIntro');
+    } else {
+      $('boardTitle').textContent = '差一点，无缘决赛';
+      $('boardSub').textContent = `你拿了 ${me.score} 分，第三名是 ${ranked[2].score} 分。`;
+      btns.innerHTML = '<button class="btn primary" data-action="board-next">看决赛结果</button><button class="btn" data-action="contest">再比一次</button>';
+      boardAction = () => {
+        simulateFinalWithoutMe();
+        showBoard('final');
+      };
+    }
+  } else if (kind === 'tieAI') {
+    // AI 之间的加赛直接模拟
+    $('boardPhase').textContent = 'ROUND 1 · 首轮成绩';
+    $('boardTitle').textContent = '决赛名单';
+    $('boardSub').textContent = '';
+    btns.innerHTML = '';
+  } else if (kind === 'finalIntro') {
+    const order = finalOrder(c.finalists);
+    c.finalOrder = order;
+    const myIdx = order.findIndex((e) => e.me);
+    // 排在你前面的已经投完
+    order.forEach((e, i) => {
+      if (!e.me && i < myIdx && e.r2 === undefined) e.r2 = simulateRound(getShooter(e.id), c.rng).score;
+    });
+    $('boardPhase').textContent = 'FINAL · 决赛';
+    $('boardTitle').textContent = '冠军争夺战';
+    const before = order.filter((e, i) => i < myIdx);
+    const leader = before.length ? Math.max(...before.map((e) => e.r2)) : null;
+    $('boardSub').textContent = leader !== null ? `前面的人已经投完，最高 ${leader} 分。你要投 ${leader + 1} 分才能领先。` : '你首轮分数最低，第一个出场。';
+    order.forEach((e, i) => {
+      html += entryRow(e, i < myIdx ? e.r2 : null, { place: i + 1, waitText: e.me ? '轮到你' : '待出场' });
+    });
+    btns.innerHTML = '<button class="btn primary" data-action="board-next">上场投篮</button>';
+    boardAction = () => playRound('final', ROUND_SECONDS, leader);
+  } else if (kind === 'final') {
+    const order = c.finalOrder || finalOrder(c.finalists);
+    order.forEach((e) => {
+      if (e.r2 === undefined) e.r2 = simulateRound(getShooter(e.id), c.rng).score;
+    });
+    const res = champion(order.map((e) => ({ ...e, score: e.r2 + (e.ot || 0) / 1000 })));
+    $('boardPhase').textContent = 'FINAL · 决赛成绩';
+    const ranked = rank(order.map((e) => ({ ...e, score: e.r2 })));
+    ranked.forEach((e) => {
+      html += entryRow(e, e.score, { place: e.place });
+    });
+    if (res.tie && res.tie.some((x) => x.me) && !c.finalTieDone) {
+      $('boardTitle').textContent = '冠军同分，加赛 60 秒！';
+      $('boardSub').textContent = '决赛平分要加赛，分高的拿冠军。';
+      btns.innerHTML = '<button class="btn primary" data-action="board-next">开始加赛</button>';
+      boardAction = () => playRound('finalTie', TIEBREAK_SECONDS.final);
+    } else {
+      let winner = res.winner;
+      if (!winner) {
+        // AI 之间平分：模拟加赛
+        let tied = res.tie;
+        let guard = 0;
+        while (!winner && guard < 20) {
+          const ot = tied.map((t) => ({ ...t, score: simulateRound(getShooter(t.id), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
+          const r = champion(ot);
+          winner = r.winner;
+          tied = r.tie || tied;
+          guard += 1;
+        }
+        winner = winner || tied[0];
+      }
+      if (c.finalTieWinner) winner = c.finalTieWinner;
+      const ws = getShooter(winner.id);
+      const iWon = winner.me;
+      $('boardTitle').textContent = iWon ? '你是三分大赛冠军！' : `${ws.nameCn} 夺冠`;
+      $('boardSub').textContent = iWon ? `${ws.nameCn} 的球衣挂上了冠军墙。` : '下一次换个花球架位置试试。';
+      btns.innerHTML = '<button class="btn primary" data-action="contest">再比一次</button><button class="btn ghost" data-action="back-home">回到首页</button>';
+      if (iWon) {
+        sfx.cheer(true);
+        world.burstFlashes(30);
+        const titles = store.get('titles', {});
+        titles[app.shooter.id] = (titles[app.shooter.id] || 0) + 1;
+        store.set('titles', titles);
+      }
+    }
+  }
+  list.innerHTML = html;
+  show('board');
+  $('board').scrollTop = 0;
+}
+
+function boardNext() {
+  if (boardAction) {
+    const a = boardAction;
+    boardAction = null;
+    a();
+  }
+}
+
+function simulateFinalWithoutMe() {
+  const c = app.contest;
+  let finalists = c.qualifyResult.finalists;
+  if (c.qualifyResult.tie) {
+    // AI 争最后名额：直接模拟加赛
+    const t = c.qualifyResult.tie;
+    const ot = t.players.map((p) => ({ ...p, ot: simulateRound(getShooter(p.id), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
+    ot.sort((a, b) => b.ot - a.ot);
+    finalists = [...finalists, ...ot.slice(0, t.spots)];
+  }
+  c.finalists = finalists.map((f) => ({ ...f }));
+  c.finalOrder = finalOrder(c.finalists);
+}
+
+function afterRound() {
+  const g = app.game;
+  if (app.mode === 'practice') return;
+  const c = app.contest;
+  const kind = g.kind;
+  const score = g.round.score;
+  saveBest(score);
+  if (kind === 'qualifying') {
+    c.field.find((f) => f.me).r1 = score;
+    const entries = c.field.map((f) => ({ ...f, score: f.r1 }));
+    c.qualifyResult = qualify(entries);
+    const q = c.qualifyResult;
+    if (q.tie && !q.tie.players.some((x) => x.me)) {
+      // 第三名并列但跟你无关：AI 加赛决定
+      const t = q.tie;
+      const ot = t.players.map((p) => ({ ...p, ot: simulateRound(getShooter(p.id), c.rng, { seconds: 30 }).score + c.rng() * 0.01 }));
+      ot.sort((a, b) => b.ot - a.ot);
+      q.finalists = [...q.finalists, ...ot.slice(0, t.spots)];
+      q.tie = null;
+    }
+    if (!q.tie) c.finalists = q.finalists.map((f) => ({ ...f }));
+    showBoard('r1');
+  } else if (kind === 'tiebreak') {
+    const t = c.qualifyResult.tie;
+    const ot = t.players.map((p) => ({
+      ...p,
+      ot: p.me ? score : simulateRound(getShooter(p.id), c.rng, { seconds: TIEBREAK_SECONDS.qualifying }).score,
+    }));
+    // 加赛同分时你优先晋级（省去再加赛一轮）
+    ot.sort((a, b) => b.ot - a.ot || (a.me ? -1 : b.me ? 1 : 0));
+    const mine = ot.find((x) => x.me).ot;
+    c.finalists = [...c.qualifyResult.finalists, ...ot.slice(0, t.spots)].map((f) => ({ ...f }));
+    const iAdvance = c.finalists.some((f) => f.me);
+    c.qualifyResult = { finalists: c.finalists, tie: null };
+    if (iAdvance) {
+      $('boardPhase').textContent = '加赛';
+      showBoard('finalIntro');
+    } else {
+      c.finalists = c.finalists.filter((f) => !f.me);
+      c.finalOrder = finalOrder(c.finalists);
+      showTieLoss(mine, ot);
+    }
+  } else if (kind === 'final') {
+    c.finalOrder.find((e) => e.me).r2 = score;
+    showBoard('final');
+  } else if (kind === 'finalTie') {
+    const order = c.finalOrder;
+    const top = Math.max(...order.map((e) => e.r2));
+    const tied = order.filter((e) => e.r2 === top);
+    const ot = tied.map((e) => ({ ...e, ot: e.me ? score : simulateRound(getShooter(e.id), c.rng, { seconds: TIEBREAK_SECONDS.final }).score }));
+    ot.sort((a, b) => b.ot - a.ot || (a.me ? -1 : 1));
+    c.finalTieDone = true;
+    c.finalTieWinner = ot[0];
+    showBoard('final');
+  }
+}
+
+function showTieLoss(mine, ot) {
+  $('boardPhase').textContent = '加赛结果';
+  $('boardTitle').textContent = '加赛惜败';
+  $('boardSub').textContent = `加赛你投了 ${mine} 分。`;
+  $('boardList').innerHTML = ot.map((e, i) => entryRow(e, e.ot, { place: i + 1 })).join('');
+  $('boardBtns').innerHTML = '<button class="btn primary" data-action="board-next">看决赛结果</button>';
+  boardAction = () => showBoard('final');
+  show('board');
+}
+
+function saveBest(score) {
+  const bests = store.get('bests', {});
+  if (!bests[app.shooter.id] || score > bests[app.shooter.id]) bests[app.shooter.id] = score;
+  store.set('bests', bests);
+  const best = store.get('best', null);
+  if (!best || score > best.score) store.set('best', { score, id: app.shooter.id });
+}
+
+// ---------- 一轮比赛 ----------
+const GRAB_SEC = 0.42;
+const MOVE_SEC = 1.0;
+
+function newGame(kind, seconds) {
+  const round = new Round({ moneyRack: app.moneyRack, seconds });
+  return {
+    kind,
+    round,
+    seconds,
+    started: false,
+    countdown: 3.2,
+    paused: false,
+    holding: false,
+    holdStart: 0,
+    readyAt: 0,
+    flying: [],
+    streak: 0,
+    missedLast: false,
+    over: false,
+    finished: false,
+    camFrom: null,
+    camTo: null,
+    camT: 1,
+    target: null,
+    practiceSpot: 2,
+    practiceMade: 0,
+    practiceShots: 0,
+    bestStreak: 0,
+    buzzerPlayed: false,
+    lastTick: 99,
+  };
+}
+
+function eyeFor(spot) {
+  const p = spotPosition(spot);
+  const len = Math.hypot(p.x, p.z) || 1;
+  // 站在点上稍微往后一点，让球架进画面
+  return new THREE.Vector3(p.x + (p.x / len) * 0.35, app.shooter.release - 0.38, p.z + (p.z / len) * 0.35);
+}
+
+function placeCamera(pos) {
+  camera.position.copy(pos);
+  camera.lookAt(HOOP_LOOK);
+}
+
+function playRound(kind, seconds, target = null) {
+  stopGame();
+  app.mode = 'contest';
+  const g = newGame(kind, seconds);
+  g.target = target;
+  app.game = g;
+  world.setRacks(g.round.spots);
+  world.setHandBall(g.round.currentBall.type);
+  const eye = eyeFor(g.round.currentSpot);
+  placeCamera(eye);
+  g.camPos = eye.clone();
+  setupHud();
+  app.screen = 'play';
+  show(null);
+  showHud(true);
+  startCountdown(g);
+}
+
+function startPractice() {
+  stopGame();
+  app.mode = 'practice';
+  const g = newGame('practice', Infinity);
+  g.started = true;
+  g.countdown = 0;
+  app.game = g;
+  // 练习：每个点一架普通球，无限循环
+  g.practiceSpots = buildSpots(-1);
+  world.setRacks(g.practiceSpots);
+  setPracticeSpot(2, true);
+  setupHud();
+  app.screen = 'play';
+  show(null);
+  showHud(true);
+  g.readyAt = now() + 0.2;
+  updateHint();
+}
+
+function practiceSpotObj(g) {
+  // 练习的第几个点：0-4 是五个位置，5、6 是超远球
+  const map = [0, 1, 3, 5, 6, 2, 4];
+  return g.practiceSpots[map[g.practiceSpot]];
+}
+
+function setPracticeSpot(i, instant = false) {
+  const g = app.game;
+  g.practiceSpot = i;
+  const spot = practiceSpotObj(g);
+  world.setHandBall(spot.balls[0].type);
+  const eye = eyeFor(spot);
+  moveCamera(g, eye, instant);
+  g.readyAt = now() + (instant ? 0.1 : MOVE_SEC);
+  renderPracticeBar();
+  updateSpotLabel();
+}
+
+function startCountdown(g) {
+  const el = $('countdown');
+  let n = 3;
+  el.innerHTML = `<span>${n}</span>`;
+  sfx.tick();
+  g.cdTimer = setInterval(() => {
+    if (g.paused) return;
+    n -= 1;
+    if (n > 0) {
+      el.innerHTML = `<span>${n}</span>`;
+      sfx.tick();
+    } else if (n === 0) {
+      el.innerHTML = '<span>开始!</span>';
+      g.started = true;
+      g.readyAt = now() + 0.15;
+      sfx.buzzer();
+      updateHint();
+    } else {
+      el.innerHTML = '';
+      clearInterval(g.cdTimer);
+    }
+  }, 750);
+}
+
+function stopGame() {
+  const g = app.game;
+  if (g) {
+    clearInterval(g.cdTimer);
+    g.flying.forEach((f) => world.release(f.slot));
+  }
+  app.game = null;
+  world.handBall.visible = false;
+  $('meter').classList.remove('show');
+  $('countdown').innerHTML = '';
+}
+
+function restartRound() {
+  const g = app.game;
+  if (!g) return goHome();
+  if (g.kind === 'practice') return startPractice();
+  playRound(g.kind, g.seconds, g.target);
+}
+
+function pause() {
+  const g = app.game;
+  if (!g || g.finished || g.paused) return;
+  g.paused = true;
+  cancelHold(g);
+  show('pause');
+}
+
+function resume() {
+  const g = app.game;
+  if (!g) return;
+  g.paused = false;
+  show(null);
+  lastFrame = performance.now();
+}
+
+$('pauseBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  pause();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
+
+// ---------- HUD ----------
+function setupHud() {
+  const g = app.game;
+  const s = app.shooter;
+  drawJersey($('hudJersey'), s, { back: true });
+  $('hudName').textContent = s.nameCn;
+  $('hudScore').textContent = '0';
+  const practice = g.kind === 'practice';
+  $('hudTime').parentElement.style.display = practice ? 'none' : '';
+  $('hudScore').parentElement.querySelector('.label').textContent = practice ? '命中' : '得分';
+  $('hudDots').style.display = practice ? 'none' : '';
+  $('practiceBar').classList.toggle('show', practice);
+  $('hudTarget').textContent = g.target !== null && g.target !== undefined ? `领先需要 ${g.target + 1} 分` : '';
+  $('hudStreak').classList.remove('show');
+  if (!practice) renderDots();
+  updateTime();
+  updateSpotLabel();
+  $('hintBar').classList.remove('show');
+}
+
+function renderDots() {
+  const g = app.game;
+  const el = $('hudDots');
+  let html = '';
+  let k = 0;
+  g.round.spots.forEach((spot, si) => {
+    html += `<div class="grp${si === g.round.spotIndex ? ' cur' : ''}">`;
+    spot.balls.forEach((b) => {
+      const r = g.round.results[k];
+      let cls = b.type;
+      if (r && r.made === true) cls += ' made';
+      else if (r && r.made === false) cls += ' miss';
+      html += `<i class="${cls}"></i>`;
+      k += 1;
+    });
+    html += '</div>';
+  });
+  el.innerHTML = html;
+}
+
+function updateTime() {
+  const g = app.game;
+  if (!g || g.kind === 'practice') return;
+  const t = g.round.timeLeft;
+  $('hudTime').textContent = t < 10 ? t.toFixed(1) : Math.ceil(t).toString();
+  $('hudTime').parentElement.classList.toggle('low', t <= 10 && t > 0);
+}
+
+function updateSpotLabel() {
+  const g = app.game;
+  if (!g) return;
+  let text = '';
+  if (g.kind === 'practice') {
+    const spot = practiceSpotObj(g);
+    text = spot.kind === 'deep' ? '<b>超远球</b> · 三分线外 6 英尺' : `<b>${spot.station + 1} 号位</b> · ${STATION_NAMES[spot.station]}`;
+  } else {
+    const spot = g.round.currentSpot;
+    if (!spot) text = '';
+    else if (spot.kind === 'deep') text = '<b>超远球</b> · 3 分';
+    else text = `<b>${spot.station + 1} 号位</b> · ${STATION_NAMES[spot.station]}${spot.moneyRack ? ' · <b>花球架</b>' : ''}${spot.station === app.shooter.hotSpot ? ' · 顺手位置' : ''}`;
+  }
+  $('hudSpot').innerHTML = text;
+}
+
+function renderPracticeBar() {
+  const g = app.game;
+  const names = ['1', '2', '超远', '3', '超远', '4', '5'];
+  // 按场上顺序排列按钮：1,2,超远左,3,超远右,4,5 → 映射到 practiceSpot 索引
+  const order = [0, 1, 5, 2, 6, 3, 4];
+  $('practiceSpots').innerHTML = order
+    .map((idx, i) => `<button data-ps="${idx}" class="${g.practiceSpot === idx ? 'on' : ''}">${names[i]}</button>`)
+    .join('');
+  const pct = g.practiceShots ? Math.round((g.practiceMade / g.practiceShots) * 100) : 0;
+  $('practiceStats').textContent = `${g.practiceMade}/${g.practiceShots} · ${pct}% · 最长连中 ${g.bestStreak}`;
+  $('hudScore').textContent = String(g.practiceMade);
+}
+$('practiceSpots').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ps]');
+  if (!b || !app.game || app.game.kind !== 'practice') return;
+  e.stopPropagation();
+  sfx.click();
+  cancelHold(app.game);
+  setPracticeSpot(+b.dataset.ps);
+});
+$('practiceSpots').addEventListener('pointerdown', (e) => e.stopPropagation());
+
+function updateHint() {
+  const show = !settings.hintSeen && app.game && app.game.started;
+  $('hintBar').classList.toggle('show', !!show);
+}
+
+function feedback(text, cls) {
+  const el = $('feedback');
+  el.className = 'feedback';
+  void el.offsetWidth;
+  el.textContent = text;
+  el.className = `feedback show ${cls}`;
+}
+
+function popup(html, cls) {
+  const el = document.createElement('div');
+  el.className = `pop ${cls}`;
+  el.innerHTML = html;
+  $('popups').appendChild(el);
+  setTimeout(() => el.remove(), 1200);
+}
+
+// ---------- 力度条 ----------
+function currentContext(g) {
+  if (g.kind === 'practice') {
+    const spot = practiceSpotObj(g);
+    return {
+      difficulty: settings.difficulty,
+      ballType: spot.balls[0].type,
+      station: spot.kind === 'rack' ? spot.station : -1,
+      streak: g.streak,
+      missedLast: g.missedLast,
+      spotIndex: 0,
+    };
+  }
+  const spot = g.round.currentSpot;
+  const ball = g.round.currentBall;
+  return {
+    difficulty: settings.difficulty,
+    ballType: ball.type,
+    station: spot.kind === 'rack' ? spot.station : -1,
+    streak: g.streak,
+    missedLast: g.missedLast,
+    timeLeft: g.round.timeLeft,
+    spotIndex: g.round.spotIndex,
+  };
+}
+
+function layoutMeter(g) {
+  const s = app.shooter;
+  const ctx = currentContext(g);
+  const zone = zoneFor(s, ctx);
+  const targetSec = holdForValue(s.target, s.fill);
+  const toPct = (sec) => Math.min(100, (meterValue(sec, s.fill) / 1.12) * 100);
+  const lo = toPct(targetSec - zone / 2000);
+  const hi = toPct(targetSec + zone / 2000);
+  const band = s.trait.type === 'pure' ? 0.34 : 0.26;
+  const plo = toPct(targetSec - (zone / 2000) * band);
+  const phi = toPct(targetSec + (zone / 2000) * band);
+  Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
+  Object.assign($('meterPerfect').style, { bottom: `${plo}%`, height: `${Math.max(1.2, phi - plo)}%` });
+  $('meterFill').style.height = '0%';
+  $('meterMark').style.display = 'none';
+  $('meter').className = 'meter show';
+}
+
+function canShoot(g) {
+  if (!g || g.paused || !g.started || g.over || g.finished || g.holding) return false;
+  if (now() < g.readyAt) return false;
+  if (g.kind !== 'practice' && (!g.round.currentBall || g.round.timeLeft <= 0)) return false;
+  return true;
+}
+
+function startHold() {
+  const g = app.game;
+  unlockAudio();
+  if (!canShoot(g)) return;
+  g.holding = true;
+  g.holdStart = now();
+  layoutMeter(g);
+  sfx.gather();
+  if (!settings.hintSeen) {
+    settings.hintSeen = true;
+    store.set('hintSeen', true);
+    updateHint();
+  }
+}
+
+function cancelHold(g) {
+  if (!g || !g.holding) return;
+  g.holding = false;
+  $('meter').classList.remove('show');
+}
+
+function endHold() {
+  const g = app.game;
+  if (!g || !g.holding) return;
+  const hold = now() - g.holdStart;
+  shoot(g, hold);
+}
+
+const touchEl = $('touch');
+touchEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try {
+    touchEl.setPointerCapture(e.pointerId);
+  } catch (err) {
+    /* ignore */
+  }
+  startHold();
+});
+touchEl.addEventListener('pointerup', (e) => {
+  e.preventDefault();
+  endHold();
+});
+touchEl.addEventListener('pointercancel', () => endHold());
+touchEl.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    if (app.screen === 'play') {
+      e.preventDefault();
+      if (!e.repeat) startHold();
+    }
+  } else if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (app.game && !app.game.paused) pause();
+    else if (app.game) resume();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if ((e.code === 'Space' || e.code === 'Enter') && app.screen === 'play') {
+    e.preventDefault();
+    endHold();
+  }
+});
+// 防止 iOS 双击放大
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+// ---------- 出手 ----------
+const tmpV = new THREE.Vector3();
+
+function shoot(g, hold) {
+  g.holding = false;
+  const s = app.shooter;
+  const ctx = currentContext(g);
+  const judge = judgeRelease(hold, s, ctx);
+  const err = releaseErrors(judge, s);
+  // 出手点：手里球当前的世界坐标
+  world.handBall.getWorldPosition(tmpV);
+  const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
+  const vel = launchVelocity(from, s.arc, err);
+  const ballType = ctx.ballType;
+  let shot = null;
+  if (g.kind === 'practice') {
+    shot = { type: ballType, points: 0, practice: true };
+    g.practiceShots += 1;
+  } else {
+    const before = g.round.spotIndex;
+    const bi = g.round.ballIndex;
+    world.takeRackBall(before, bi);
+    shot = g.round.take();
+  }
+  const slot = world.launch(ballType, from);
+  slot.mesh.scale.copy(world.handBall.scale);
+  g.flying.push({ slot, shot, phys: createBall(from, vel), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  world.handBall.visible = false;
+
+  // 力度条反馈
+  const m = $('meter');
+  const pct = Math.min(100, (meterValue(hold, s.fill) / 1.12) * 100);
+  $('meterFill').style.height = `${pct}%`;
+  const mark = $('meterMark');
+  mark.style.display = 'block';
+  mark.style.bottom = `${pct}%`;
+  m.classList.add(judge.grade === 'perfect' ? 'perfect' : judge.grade === 'good' ? 'good' : 'bad');
+  setTimeout(() => {
+    if (!g.holding) m.classList.remove('show');
+  }, 450);
+  const cls = judge.grade === 'perfect' ? 'perfect' : judge.grade === 'good' ? 'good' : 'bad';
+  feedback(GRADE_TEXT[judge.grade], cls);
+  sfx.release(judge.grade === 'perfect');
+  vibrate(judge.grade === 'perfect' ? 18 : 8);
+  g.kick = 1;
+
+  // 下一个球
+  if (g.kind === 'practice') {
+    g.readyAt = now() + GRAB_SEC;
+    renderPracticeBar();
+  } else {
+    renderDots();
+    if (g.round.allTaken) {
+      g.readyAt = Infinity;
+    } else if (g.round.rackFinished) {
+      g.readyAt = now() + MOVE_SEC + 0.15;
+      const eye = eyeFor(g.round.currentSpot);
+      setTimeout(() => {
+        if (app.game === g) moveCamera(g, eye);
+      }, 180);
+      world.setHandBall(g.round.currentBall.type);
+      updateSpotLabel();
+    } else {
+      g.readyAt = now() + GRAB_SEC;
+      world.setHandBall(g.round.currentBall.type);
+    }
+  }
+}
+
+function moveCamera(g, to, instant = false) {
+  if (instant) {
+    g.camPos = to.clone();
+    g.camT = 1;
+    placeCamera(to);
+    return;
+  }
+  g.camFrom = (g.camPos || camera.position).clone();
+  g.camTo = to.clone();
+  g.camT = 0;
+}
+
+function resolveShot(g, f) {
+  const made = f.phys.made;
+  const s = app.shooter;
+  if (made) {
+    g.streak += 1;
+    g.bestStreak = Math.max(g.bestStreak, g.streak);
+    g.missedLast = false;
+  } else {
+    g.streak = 0;
+    g.missedLast = true;
+  }
+  if (f.shot.practice) {
+    if (made) g.practiceMade += 1;
+    renderPracticeBar();
+  } else {
+    g.round.resolve(f.shot, made);
+    $('hudScore').textContent = String(g.round.score);
+    if (made) {
+      const v = $('hudScore');
+      v.classList.remove('bump');
+      void v.offsetWidth;
+      v.classList.add('bump');
+    }
+    renderDots();
+  }
+  if (made) {
+    const pts = f.shot.points;
+    const sw = f.phys.swish;
+    if (f.shot.practice) popup(sw ? '空心!' : '进了!', 'regular');
+    else if (f.shot.type === 'money') popup(`+${pts}<small>${sw ? '花球 · 空心' : '花球'}</small>`, 'money');
+    else if (f.shot.type === 'deep') popup(`+${pts}<small>${sw ? '超远 · 空心' : '超远球'}</small>`, 'deep');
+    else popup(`+${pts}<small>${sw ? '空心' : ''}</small>`, 'regular');
+    if (f.shot.type !== 'regular' && !f.shot.practice) sfx.money();
+    sfx.cheer(f.shot.type !== 'regular' || g.streak >= 4);
+    world.burstFlashes(f.shot.type === 'regular' ? 4 : 10);
+  } else {
+    popup(f.phys.touchedRim ? '弹框而出' : '没进', 'miss');
+    if (f.phys.touchedRim) sfx.groan();
+  }
+  // 火热状态
+  const hotNeed = s.trait.type === 'streak' ? 4 : 3;
+  const hot = g.streak >= hotNeed && (s.trait.type === 'heat' || s.trait.type === 'streak');
+  const el = $('hudStreak');
+  if (hot) {
+    el.textContent = `${s.trait.name} · 连中 ${g.streak}`;
+    el.classList.add('show');
+  } else if (g.streak >= 3) {
+    el.textContent = `连中 ${g.streak}`;
+    el.classList.add('show');
+  } else {
+    el.classList.remove('show');
+  }
+}
+
+function handleEvents(g, f) {
+  const ev = f.phys.events;
+  while (f.evIdx < ev.length) {
+    const e = ev[f.evIdx];
+    f.evIdx += 1;
+    if (e.type === 'rim') {
+      sfx.rim(e.speed);
+      world.kickNet(0.15 + e.speed * 0.05, f.phys.v.x * 0.02, f.phys.v.z * 0.02);
+    } else if (e.type === 'board') {
+      sfx.board(e.speed);
+    } else if (e.type === 'net') {
+      sfx.swish();
+      world.kickNet(1.0, f.phys.v.x * 0.05, f.phys.v.z * 0.05);
+    } else if (e.type === 'floor') {
+      sfx.bounce(e.speed);
+    }
+  }
+}
+
+// ---------- 结束 ----------
+function finishRound(g) {
+  g.finished = true;
+  cancelHold(g);
+  world.handBall.visible = false;
+  showHud(false);
+  if (g.kind === 'practice') return;
+  const r = g.round;
+  const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛' }[g.kind];
+  $('endPhase').textContent = phase;
+  $('endScore').textContent = r.score;
+  $('endScore').nextElementSibling.textContent = `/ 40`;
+  $('endLine').textContent = `${r.made} / ${r.attempts} 球命中 · 用时 ${Math.round(g.seconds - r.timeLeft)} 秒${r.attempts < totalBalls(r.spots) ? ` · 还剩 ${totalBalls(r.spots) - r.attempts} 球没投` : ''}`;
+  let racks = '';
+  let k = 0;
+  r.spots.forEach((spot) => {
+    let pts = 0;
+    let mk = 0;
+    spot.balls.forEach(() => {
+      const res = r.results[k];
+      if (res && res.made) {
+        pts += res.points;
+        mk += 1;
+      }
+      k += 1;
+    });
+    const label = spot.kind === 'deep' ? '超远' : `${spot.station + 1}号${spot.moneyRack ? '花' : ''}`;
+    racks += `<div class="r"><b>${pts}</b>${label} ${mk}/${spot.balls.length}</div>`;
+  });
+  $('endRacks').innerHTML = racks;
+  const bests = store.get('bests', {});
+  const prev = bests[app.shooter.id] || 0;
+  let note = '';
+  if (r.score > prev) note = `${app.shooter.nameCn} 的新纪录！`;
+  if (g.target !== null && g.target !== undefined) note = r.score > g.target ? '你现在领先！' : r.score === g.target ? '和领先者同分' : `落后 ${g.target - r.score} 分`;
+  $('endNote').textContent = note;
+  $('endNext').textContent = '看榜单';
+  show('roundEnd');
+}
+
+// ---------- 主循环 ----------
+function now() {
+  return performance.now() / 1000;
+}
+
+let lastFrame = performance.now();
+let idleT = 0;
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  let dt = (t - lastFrame) / 1000;
+  lastFrame = t;
+  if (dt > 0.1) dt = 0.1;
+  if (dt < 0) dt = 0;
+  const g = app.game;
+
+  if (!g) {
+    // 菜单背景：镜头缓慢环绕
+    idleT += dt * 0.08;
+    const r = 9.5;
+    camera.position.set(Math.sin(idleT) * r, 2.6 + Math.sin(idleT * 0.7) * 0.4, Math.cos(idleT) * r * 0.9 + 1.5);
+    camera.lookAt(HOOP_LOOK);
+  } else if (!g.paused) {
+    stepGame(g, dt);
+  }
+  world.update(dt);
+  world.render();
+}
+
+// 手里的球在相机前 HAND_D 米处，按屏幕大小缩放，让它在手机竖屏和电脑横屏上看起来都差不多大
+const HAND_D = 0.62;
+function handPose() {
+  const hh = HAND_D * Math.tan((camera.fov * Math.PI) / 360);
+  const hw = hh * camera.aspect;
+  const scale = Math.max(0.22, Math.min(0.75, (0.13 * 2 * hw) / 0.24));
+  world.handBall.scale.setScalar(scale);
+  return { hh, hw, scale };
+}
+
+function stepGame(g, dt) {
+  const s = app.shooter;
+  // 计时
+  if (g.started && !g.over && g.kind !== 'practice') {
+    g.round.tick(dt);
+    updateTime();
+    const t = g.round.timeLeft;
+    if (t <= 5 && t > 0 && Math.ceil(t) < g.lastTick) {
+      g.lastTick = Math.ceil(t);
+      sfx.tick();
+    }
+    if (g.round.over) {
+      g.over = true;
+      cancelHold(g);
+      world.handBall.visible = false;
+      if (!g.buzzerPlayed) {
+        sfx.buzzer();
+        g.buzzerPlayed = true;
+        feedback('时间到', 'bad');
+      }
+    }
+  }
+
+  // 镜头移动
+  if (g.camT < 1 && g.camTo) {
+    g.camT = Math.min(1, g.camT + dt / MOVE_SEC);
+    const e = g.camT < 0.5 ? 2 * g.camT * g.camT : 1 - (-2 * g.camT + 2) ** 2 / 2;
+    g.camPos = g.camFrom.clone().lerp(g.camTo, e);
+  }
+  const base = g.camPos || camera.position.clone();
+
+  // 手里的球和投篮动作
+  const hb = world.handBall;
+  let bob = 0;
+  const hp = handPose();
+  if (g.holding) {
+    const hold = now() - g.holdStart;
+    const v = meterValue(hold, s.fill);
+    const pct = Math.min(100, (v / 1.12) * 100);
+    $('meterFill').style.height = `${pct}%`;
+    // 下蹲 → 起跳
+    const k = Math.min(1, v);
+    bob = -0.09 * Math.sin(Math.min(1, k * 1.4) * Math.PI) + 0.06 * Math.max(0, k - 0.6);
+    hb.visible = true;
+    hb.position.set(hp.hw * (0.42 - 0.36 * k), hp.hh * (-0.62 + 1.0 * k * k), -HAND_D);
+    hb.rotation.x = -k * 0.8;
+    if (hold >= overTime(s.fill)) shoot(g, hold);
+  } else if (canShoot(g) || (g.started && !g.over && now() >= g.readyAt - 0.25 && g.camT >= 1)) {
+    // 拿球：从右下方抬进画面
+    const ready = Math.min(1, Math.max(0, 1 - (g.readyAt - now()) / 0.25));
+    if (g.kind === 'practice' || g.round.currentBall) {
+      hb.visible = true;
+      hb.position.set(hp.hw * (0.42 + (1 - ready) * 0.6), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(now() * 3) * 0.003, -HAND_D);
+      hb.rotation.x = 0;
+    }
+  } else {
+    hb.visible = false;
+  }
+  g.kick = Math.max(0, (g.kick || 0) - dt * 4);
+  const pos = base.clone();
+  pos.y += bob + g.kick * 0.03;
+  placeCamera(pos);
+
+  // 飞行的球：固定步长物理
+  for (let i = g.flying.length - 1; i >= 0; i -= 1) {
+    const f = g.flying[i];
+    f.acc += dt;
+    while (f.acc >= STEP) {
+      stepBall(f.phys);
+      f.acc -= STEP;
+    }
+    handleEvents(g, f);
+    world.placeFlying(f.slot, f.phys.p, f.phys.v, dt);
+    if (f.slot.mesh.scale.x < 1) f.slot.mesh.scale.setScalar(Math.min(1, f.slot.mesh.scale.x + dt * 3.5));
+    if (!f.decided && isDecided(f.phys)) {
+      f.decided = true;
+      resolveShot(g, f);
+    }
+    if (f.decided) {
+      f.life += dt;
+      if (f.life > 2.2 || f.phys.done) {
+        world.release(f.slot);
+        g.flying.splice(i, 1);
+      }
+    }
+  }
+
+  // 一轮结束：时间到或者全部投完，且所有球都有结果
+  if (g.kind !== 'practice' && !g.finished) {
+    const allDecided = g.flying.every((f) => f.decided);
+    if ((g.over || g.round.allTaken) && allDecided) {
+      if (!g.endAt) g.endAt = now() + (g.over ? 0.9 : 1.3);
+      if (g.round.allTaken && !g.over) {
+        g.over = true;
+        g.round.over = true;
+      }
+      if (now() >= g.endAt) finishRound(g);
+    }
+  }
+}
+
+// ---------- 启动 ----------
+refreshHome();
+requestAnimationFrame((t) => {
+  lastFrame = t;
+  frame(t);
+  setTimeout(() => show('home'), 250);
+});
+
+// 给自动化测试用
+window.__shoot = { app, world, RIM_H, SHOOTERS };

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050a18" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="description" content="SHOOT 三分大赛：选一位 NBA 传奇射手，按全明星三分大赛规则，在浏览器里投 70 秒三分。" />
+  <title>SHOOT 三分大赛</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/style.css?v=1" />
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <!-- 加载 -->
+  <div id="loading" class="screen show">
+    <div class="loading-ball"></div>
+    <div class="loading-text">球馆准备中…</div>
+  </div>
+
+  <!-- 首页 -->
+  <section id="home" class="screen">
+    <div class="home-wrap">
+      <div class="badge-line">ALL-STAR SATURDAY NIGHT</div>
+      <h1 class="logo"><span>SHOOT</span><em>三分大赛</em></h1>
+      <p class="tagline">选一位传奇射手，70 秒，27 个球，满分 40。</p>
+      <div class="home-btns">
+        <button class="btn primary" data-action="contest">开始三分大赛</button>
+        <button class="btn" data-action="practice">自由练习</button>
+      </div>
+      <div class="home-best" id="homeBest"></div>
+      <div class="settings">
+        <div class="seg" id="diffSeg">
+          <button data-diff="easy">轻松</button>
+          <button data-diff="normal">标准</button>
+          <button data-diff="hard">硬核</button>
+        </div>
+        <button class="chip" id="soundBtn">声音 开</button>
+        <button class="chip" id="rulesBtn">规则</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 规则 -->
+  <section id="rules" class="screen">
+    <div class="panel">
+      <h2>三分大赛规则</h2>
+      <ul class="rules-list">
+        <li><b>5 个投篮点：</b>沿三分线从一侧底角投到另一侧底角，每个点一架 5 个球。</li>
+        <li><b>普通球 1 分，花球 2 分：</b>每架最后一个红白蓝花球 2 分。</li>
+        <li><b>花球架：</b>你选一个点，那一架 5 个球全是花球。</li>
+        <li><b>超远球 3 分：</b>2、3 号点之间和 3、4 号点之间各一个，离三分线约 6 英尺。</li>
+        <li><b>70 秒：</b>总共 27 个球，满分 40 分。球离手时还没响哨就算。</li>
+        <li><b>赛制：</b>首轮 8 人，前三名进决赛，决赛按首轮分数从低到高出场。平分加赛（首轮 30 秒，决赛 60 秒）。</li>
+        <li><b>操作：</b>按住屏幕（电脑按住空格）开始投篮动作，力度条升到绿区时松手。越靠近亮线越准，偏早会投短，偏晚会投长。</li>
+      </ul>
+      <button class="btn primary" data-action="back-home">知道了</button>
+    </div>
+  </section>
+
+  <!-- 选球员 -->
+  <section id="select" class="screen scroll">
+    <div class="screen-head">
+      <button class="icon-btn" data-action="back-home" aria-label="返回">‹</button>
+      <h2 id="selectTitle">选择你的射手</h2>
+    </div>
+    <div id="shooterGrid" class="shooter-grid"></div>
+  </section>
+
+  <!-- 选花球架 -->
+  <section id="money" class="screen scroll">
+    <div class="screen-head">
+      <button class="icon-btn" data-action="back-select" aria-label="返回">‹</button>
+      <h2>选择花球架位置</h2>
+    </div>
+    <div class="money-wrap">
+      <div class="money-player" id="moneyPlayer"></div>
+      <svg id="moneyCourt" class="money-court" viewBox="-90 -12 180 112"></svg>
+      <p class="hint" id="moneyHint"></p>
+      <button class="btn primary" data-action="money-go">就这个位置</button>
+    </div>
+  </section>
+
+  <!-- 赛前 / 赛后榜单 -->
+  <section id="board" class="screen scroll">
+    <div class="panel wide">
+      <div class="board-phase" id="boardPhase"></div>
+      <h2 id="boardTitle"></h2>
+      <p class="board-sub" id="boardSub"></p>
+      <ol class="board-list" id="boardList"></ol>
+      <div class="board-btns" id="boardBtns"></div>
+    </div>
+  </section>
+
+  <!-- 比赛 HUD -->
+  <div id="hud" class="hud">
+    <div class="hud-top">
+      <button class="icon-btn small" id="pauseBtn" aria-label="暂停">❚❚</button>
+      <div class="hud-score">
+        <div class="label">得分</div>
+        <div class="value" id="hudScore">0</div>
+      </div>
+      <div class="hud-time">
+        <div class="label" id="hudTimeLabel">剩余</div>
+        <div class="value" id="hudTime">70.0</div>
+      </div>
+      <div class="hud-target" id="hudTarget"></div>
+    </div>
+    <div class="hud-dots" id="hudDots"></div>
+    <div class="hud-spot" id="hudSpot"></div>
+    <div class="hud-jersey"><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
+    <div class="hud-streak" id="hudStreak"></div>
+    <div class="meter" id="meter">
+      <div class="meter-zone" id="meterZone"></div>
+      <div class="meter-perfect" id="meterPerfect"></div>
+      <div class="meter-fill" id="meterFill"></div>
+      <div class="meter-mark" id="meterMark"></div>
+    </div>
+    <div class="feedback" id="feedback"></div>
+    <div class="popups" id="popups"></div>
+    <div class="countdown" id="countdown"></div>
+    <div class="hint-bar" id="hintBar">按住屏幕开始投篮，力度条到绿区时松手</div>
+    <div class="practice-bar" id="practiceBar">
+      <div class="practice-stats" id="practiceStats"></div>
+      <div class="practice-spots" id="practiceSpots"></div>
+    </div>
+  </div>
+
+  <!-- 暂停 -->
+  <section id="pause" class="screen dim">
+    <div class="panel">
+      <h2>暂停</h2>
+      <div class="col-btns">
+        <button class="btn primary" data-action="resume">继续</button>
+        <button class="btn" data-action="restart">重新开始</button>
+        <button class="btn ghost" data-action="quit">回到首页</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 一轮结束 -->
+  <section id="roundEnd" class="screen dim">
+    <div class="panel">
+      <div class="board-phase" id="endPhase"></div>
+      <div class="end-score"><span id="endScore">0</span><small>/ 40</small></div>
+      <div class="end-line" id="endLine"></div>
+      <div class="end-racks" id="endRacks"></div>
+      <div class="end-note" id="endNote"></div>
+      <button class="btn primary" data-action="end-next" id="endNext">看榜单</button>
+    </div>
+  </section>
+
+  <div id="touch" class="touch"></div>
+  <div id="rotateTip" class="rotate-tip"></div>
+
+  <noscript>这个游戏需要开启 JavaScript。</noscript>
+  <script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>
