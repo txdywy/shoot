@@ -127,7 +127,9 @@ async function run(viewport, label) {
       return orig.call(this);
     };
   });
-  await page.goto(base);
+  // Software GPU on hosted CI: keep the CSS viewport unchanged while
+  // lowering the drawing buffer, so physics/audio checks exercise gameplay.
+  await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.screenshot({ path: path.join(out, `${label}-1-home.png`) });
 
@@ -275,7 +277,9 @@ async function run(viewport, label) {
 
   // 自由练习
   await page.evaluate(() => document.querySelector('[data-action="back-home"], [data-action="contest"]'));
-  await page.goto(base);
+  // Software GPU on hosted CI: keep the CSS viewport unchanged while
+  // lowering the drawing buffer, so physics/audio checks exercise gameplay.
+  await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.locator('#musicBtn').click(); // Test signal is independent of the BGM switch.
   await page.locator('#soundBtn').click(); // Explicit test must be able to turn the master back on.
@@ -291,10 +295,12 @@ async function run(viewport, label) {
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
   await hold(page, t2);
-  // Let the real shot finish before the simultaneous independent clip checks.
-  // Otherwise a real bounce/rim contact may restart a clip while its initial
-  // seek is still in progress on a loaded software renderer.
-  await page.waitForFunction(() => window.__shoot.app.game.flying.length === 0, null, {timeout:16000});
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.practiceShots), 1);
+  // Restart through the UI to clear the prior ball, so a real bounce cannot
+  // restart the same clip while the fixture is measuring its attack.
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pause [data-action="restart"]').click();
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.flying.length), 0);
   // Use ordinary physics, not injected sound events. With audible fixed files
   // the HTML player clock must enter the sample for each kind of contact.
   await page.evaluate(async () => {
@@ -324,8 +330,6 @@ async function run(viewport, label) {
     throw new Error(label + ' standalone physics sounds: ' + JSON.stringify(state), {cause:error});
   });
   await page.waitForTimeout(2500);
-  const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
-  if (ps !== 1) throw new Error(`practice shots ${ps}`);
   assert.equal(await page.locator('#stamina').isVisible(), false);
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
