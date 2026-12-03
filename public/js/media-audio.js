@@ -216,7 +216,7 @@ export function createMediaAudio({
     }
     // WebKit can leave a redundant play() pending after a seek on an
     // already-playing element. Leave it playing and advance on media time.
-    const continuing = !sprite.paused && !sprite.ended;
+    const continuing = !sprite.paused && !sprite.ended && (sprite.readyState ?? 2) >= 2;
     seek();
     try {
       return (continuing ? READY : Promise.resolve(sprite.play())).then(() => {

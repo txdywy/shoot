@@ -192,3 +192,25 @@ test('duplicate gesture hooks do not re-prime or rewrite a healthy audio session
   f.audio.setSound(false);
 });
 
+
+test('a play request marked unpaused but unbuffered still waits for real playback on first test', async () => {
+  const f = fixture();
+  f.audio.setMusic(false);
+  const initial = f.audio.unlock();
+  const fx = f.nodes[1];
+  fx.paused = false;
+  fx.readyState = 0;
+  const testTone = f.audio.unlock(true);
+  assert.equal(fx.requests.length, 2);
+  assert.equal(fx.requests[1].at, 0.2);
+  let settled = false;
+  testTone.then(() => { settled = true; });
+  await new Promise(r => setImmediate(r));
+  assert.equal(settled,false);
+  fx.readyState = 4;
+  fx.requests[1].allow();
+  fx.requests[0].allow();
+  assert.equal(await testTone,true);
+  await initial;
+  f.audio.setSound(false);
+});
