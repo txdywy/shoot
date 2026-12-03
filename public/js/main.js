@@ -335,7 +335,7 @@ function showBoard(kind) {
     order.forEach((e) => {
       if (e.r2 === undefined) e.r2 = simulateRound(getShooter(e.id), c.rng).score;
     });
-    const res = champion(order.map((e) => ({ ...e, score: e.r2 + (e.ot || 0) / 1000 })));
+    const res = champion(order.map((e) => ({ ...e, score: e.r2 })));
     $('boardPhase').textContent = 'FINAL · 决赛成绩';
     const ranked = rank(order.map((e) => ({ ...e, score: e.r2 })));
     ranked.forEach((e) => {
