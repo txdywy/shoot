@@ -54,9 +54,11 @@ try {
 const { THREE, camera } = world;
 const HOOP_LOOK = new THREE.Vector3(0, 2.95, 0);
 
+let aimViewportWidth = window.innerWidth;
 function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  aimViewportWidth = w;
   world.resize(w, h);
 }
 window.addEventListener('resize', resize);
@@ -784,6 +786,7 @@ function setupHud() {
   setPortrait(g, 'ready');
   updateStamina(g);
   $('hudScore').textContent = '0';
+  $('hudScore').classList.remove('bump');
   const practice = g.kind === 'practice';
   world.setClock(practice ? '' : '');
   lastTimeText = '';
@@ -803,21 +806,36 @@ function setupHud() {
 function renderDots() {
   const g = app.game;
   const el = $('hudDots');
-  let html = '';
-  let k = 0;
-  g.round.spots.forEach((spot, si) => {
-    html += `<div class="grp${si === g.round.spotIndex ? ' cur' : ''}">`;
-    spot.balls.forEach((b) => {
-      const r = g.round.results[k];
-      let cls = b.type;
-      if (r && r.made === true) cls += ' made';
-      else if (r && r.made === false) cls += ' miss';
-      html += `<i class="${cls}"></i>`;
-      k += 1;
-    });
-    html += '</div>';
+  if (!g.dotGroups) {
+    const nodes = document.createDocumentFragment();
+    g.dotGroups = [];
+    g.dotElements = [];
+    g.dotResult = [];
+    for (const spot of g.round.spots) {
+      const group = document.createElement('div');
+      group.className = 'grp';
+      for (const ball of spot.balls) {
+        const dot = document.createElement('i');
+        dot.className = ball.type;
+        group.appendChild(dot);
+        g.dotElements.push(dot);
+      }
+      nodes.appendChild(group);
+      g.dotGroups.push(group);
+    }
+    el.replaceChildren(nodes);
+  }
+  const current = g.round.spotIndex;
+  if (g.currentDotGroup !== current) {
+    g.dotGroups[g.currentDotGroup]?.classList.remove('cur');
+    g.dotGroups[current]?.classList.add('cur');
+    g.currentDotGroup = current;
+  }
+  g.round.results.forEach((res, i) => {
+    if (res.made === null || g.dotResult[i] === res.made) return;
+    g.dotElements[i].classList.add(res.made ? 'made' : 'miss');
+    g.dotResult[i] = res.made;
   });
-  el.innerHTML = html;
 }
 
 function updateTime() {
@@ -854,9 +872,13 @@ function renderPracticeBar() {
   const names = ['1', '2', '超远', '3', '超远', '4', '5'];
   // 按场上顺序排列按钮：1,2,超远左,3,超远右,4,5 → 映射到 practiceSpot 索引
   const order = [0, 1, 5, 2, 6, 3, 4];
-  $('practiceSpots').innerHTML = order
-    .map((idx, i) => `<button data-ps="${idx}" class="${g.practiceSpot === idx ? 'on' : ''}">${names[i]}</button>`)
-    .join('');
+  const group = $('practiceSpots');
+  if (group.dataset.selected !== String(g.practiceSpot)) {
+    group.dataset.selected = String(g.practiceSpot);
+    group.innerHTML = order
+      .map((idx, i) => `<button data-ps="${idx}" class="${g.practiceSpot === idx ? 'on' : ''}">${names[i]}</button>`)
+      .join('');
+  }
   const pct = g.practiceShots ? Math.round((g.practiceMade / g.practiceShots) * 100) : 0;
   $('practiceStats').textContent = `${g.practiceMade}/${g.practiceShots} · ${pct}% · 最长连中 ${g.bestStreak}`;
   $('hudScore').textContent = String(g.practiceMade);
@@ -882,9 +904,8 @@ function updateHint() {
 
 function feedback(text, cls) {
   const el = $('feedback');
-  el.className = 'feedback';
-  void el.offsetWidth;
   el.textContent = text;
+  el.dataset.cycle = el.dataset.cycle === '1' ? '0' : '1';
   el.className = `feedback show ${cls}`;
 }
 
@@ -990,8 +1011,8 @@ function updateAim(g, force = false) {
   g.lastAim = rounded;
   g.lastAimCentered = centered;
   const panel = $('aimMeter');
-  const zone = panel.querySelector('.aim-track i');
-  if (force && zone) {
+  const zone = force ? panel.querySelector('.aim-track i') : null;
+  if (zone) {
     const half = (g.control.aimCenter * 100) / 2.2;
     zone.style.width = `${2 * half}%`;
     zone.style.marginLeft = `${-half}%`;
@@ -1069,7 +1090,7 @@ touchEl.addEventListener('pointerdown', (e) => {
   const g = app.game;
   g.pointer = e.pointerId;
   g.pointerX = e.clientX;
-  g.pointerWidth = touchEl.clientWidth;
+  g.pointerWidth = aimViewportWidth;
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
 function moveAim(g, x) {
@@ -1236,13 +1257,12 @@ function resolveShot(g, f) {
     renderPracticeBar();
   } else {
     g.round.resolve(f.shot, made);
-    $('hudScore').textContent = String(g.round.score);
-    bigScreen();
     if (made) {
       const v = $('hudScore');
-      v.classList.remove('bump');
-      void v.offsetWidth;
+      v.textContent = String(g.round.score);
+      v.dataset.cycle = v.dataset.cycle === '1' ? '0' : '1';
       v.classList.add('bump');
+      bigScreen();
     }
     renderDots();
   }
@@ -1349,10 +1369,9 @@ let idlePaint = -Infinity;
 
 function frame(t) {
   requestAnimationFrame(frame);
-  let dt = (t - lastFrame) / 1000;
+  const frameGap = Math.max(0, (t - lastFrame) / 1000);
   lastFrame = t;
-  if (dt > 0.1) dt = 0.1;
-  if (dt < 0) dt = 0;
+  let dt = Math.min(frameGap, 0.1);
   const g = app.game;
   if (coverOpaque || document.hidden || g?.paused) return;
 
@@ -1371,7 +1390,7 @@ function frame(t) {
   }
   world.update(dt);
   world.render();
-  if (g && !g.finished) world.quality.sample(dt);
+  if (g && !g.finished) world.quality.sample(frameGap, t);
 }
 
 // 手里的球在相机前 HAND_D 米处，按屏幕大小缩放，让它在手机竖屏和电脑横屏上看起来都差不多大

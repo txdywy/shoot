@@ -294,6 +294,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 @keyframes pulse { to { transform: scale(1.08); } }
 .hud-score .value.bump { animation: bump 0.35s ease; }
 @keyframes bump { 40% { transform: scale(1.35); color: var(--gold); } }
+.hud-score .value.bump[data-cycle="1"] { animation-name: bump-again; }
+@keyframes bump-again { 40% { transform: scale(1.35); color: var(--gold); } }
 .hud-target { position: absolute; left: 50%; transform: translateX(-50%); top: 2px; font-size: 12px; color: var(--gold); text-align: center; white-space: nowrap; text-shadow: 0 1px 4px #000; }
 
 .hud-dots {
@@ -399,6 +401,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .feedback.good { color: #fff; }
 .feedback.bad { color: #ffb3ba; }
 @keyframes fb { 0% { opacity: 0; transform: scale(0.6); } 15% { opacity: 1; transform: scale(1.1); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+.feedback.show[data-cycle="1"] { animation-name: fb-again; }
+@keyframes fb-again { 0% { opacity: 0; transform: scale(0.6); } 15% { opacity: 1; transform: scale(1.1); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
 
 .popups { position: absolute; inset: 0; }
 .pop {
@@ -563,3 +567,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 
 .audio-note { margin: 9px 0 0; font-size: 11px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-score .value.bump, .hud-score .value.bump[data-cycle="1"] { animation: none; }
+  .feedback.show { animation-name: fb-quiet; }
+  .feedback.show[data-cycle="1"] { animation-name: fb-quiet-again; }
+}
+@keyframes fb-quiet { 0%, 75% { opacity: 1; } to { opacity: 0; } }
+@keyframes fb-quiet-again { 0%, 75% { opacity: 1; } to { opacity: 0; } }

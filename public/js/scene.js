@@ -257,59 +257,58 @@ function ballTexture(kind) {
 }
 
 // ---------- 画质：按实际帧率自动调整渲染分辨率 ----------
-// 手机屏幕像素多，3 倍屏按原生分辨率渲染会把 GPU 压满。先按设备给一个起点，
-// 再每隔一小段时间看平均帧时间：掉帧就降一档，持续流畅就慢慢升回去（但不超过曾经掉帧的那一档）。
-// 地址里加 ?dpr=1.5 可以固定分辨率，方便对比。
-function createQuality(renderer) {
-  const dpr = window.devicePixelRatio || 1;
-  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  let forced = NaN;
-  try {
-    forced = parseFloat(new URLSearchParams(window.location.search).get('dpr'));
-  } catch (e) {
-    /* ignore */
-  }
-  const cap = forced > 0 ? forced : Math.min(dpr, coarse ? 2 : 2);
-  const min = Math.min(cap, 0.85);
-  let level = forced > 0 ? forced : Math.min(cap, coarse ? 1.5 : cap);
-  let ceiling = cap;
-  let acc = 0;
-  let n = 0;
-  let good = 0;
-  let onChange = () => {};
+// Starting DPR is mobile-friendly, but sustained headroom can restore
+// resolution after a transient slowdown. CSS/HUD sizing is independent.
+export function createQuality(renderer, {
+  dpr = window.devicePixelRatio || 1,
+  coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+  forced = Number(new URLSearchParams(window.location.search).get('dpr')),
+} = {}) {
+  const fixed = Number.isFinite(forced) && forced >= 0.5 && forced <= 3;
+  const cap = fixed ? forced : Math.min(dpr, 2);
+  const min = Math.min(cap, 1);
+  let level = fixed ? cap : Math.min(cap, coarse ? 1.5 : cap);
+  let elapsed = 0;
+  let cost = 0;
+  let count = 0;
+  let slow = 0;
+  let smooth = 0;
+  let last = null;
   renderer.setPixelRatio(level);
+
+  function resetWindow() {
+    elapsed = cost = count = 0;
+  }
+
   return {
-    get level() {
-      return level;
-    },
-    onChange(fn) {
-      onChange = fn;
-    },
-    sample(dt) {
-      if (forced > 0 || dt <= 0 || dt > 0.25) return;
-      acc += dt;
-      n += 1;
-      if (acc < 1.2) return;
-      const avg = acc / n;
-      acc = 0;
-      n = 0;
-      if (avg > 1 / 48 && level > min) {
-        ceiling = Math.max(min, level - 0.01);
-        level = Math.max(min, Math.round((level - 0.25) * 100) / 100);
-        good = 0;
-        renderer.setPixelRatio(level);
-        onChange();
-      } else if (avg < 1 / 56) {
-        good += 1;
-        if (good >= 5 && level + 0.25 <= ceiling) {
-          level += 0.25;
-          good = 0;
-          renderer.setPixelRatio(level);
-          onChange();
-        }
-      } else {
-        good = 0;
+    get level() { return level; },
+    sample(dt, at = performance.now()) {
+      if (fixed || !Number.isFinite(dt) || dt <= 0) return;
+      if (dt >= 0.55 || (last !== null && at - last >= 550)) {
+        // Resuming from an inactive tab, pause/menu, or severe transient says
+        // nothing about GPU throughput, and must not make game art blurry.
+        resetWindow();
+        slow = smooth = 0;
+        last = at;
+        return;
       }
+      last = at;
+      elapsed += dt;
+      cost += Math.min(dt, 0.05);
+      count += 1;
+      if (elapsed < 1.35) return;
+      const avg = cost / count;
+      resetWindow();
+      slow = avg > 1 / 48 ? slow + 1 : 0;
+      smooth = avg < 1 / 57 ? smooth + 1 : 0;
+      let next = level;
+      if (slow >= 2 || avg > 1 / 30) next = Math.max(min, Math.round((level - 0.25) * 100) / 100);
+      else if (smooth >= 4) next = Math.min(cap, Math.round((level + 0.25) * 100) / 100);
+      if (next === level) return;
+      level = next;
+      slow = smooth = 0;
+      // In Three this already resizes the drawing buffer to the last CSS size.
+      renderer.setPixelRatio(level);
     },
   };
 }
@@ -943,12 +942,8 @@ export function createWorld(canvas) {
     scene.remove(tmp);
   }
 
-  let lastW = 1;
-  let lastH = 1;
-  quality.onChange(() => renderer.setSize(lastW, lastH, false));
   function resize(w, h) {
-    lastW = w;
-    lastH = h;
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return;
     renderer.setSize(w, h, false);
     const aspect = w / h;
     camera.aspect = aspect;
