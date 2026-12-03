@@ -10,3 +10,7 @@
 .audio-tools { gap:8px; margin:10px 0 0; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; }
 .audio-tools .audio-help { color:#b7cfe2; font-size:12px; text-underline-offset:3px; min-height:40px; display:inline-flex; align-items:center; }
 .audio-status { display:block; min-height:1.45em; margin:6px auto 0; color:#9ebad4; font-size:12px; }
+
+.court-sound-tests { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px),1fr)); }
+.court-sound-tests div { padding:10px 12px 12px; border:1px solid #29435b; border-radius:12px; background:#0d1c2c; }
+.court-sound-tests h3 { margin:0 0 6px; font-size:14px; color:#9aeac9; }

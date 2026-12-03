@@ -575,3 +575,27 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 @keyframes fb-quiet { 0%, 75% { opacity: 1; } to { opacity: 0; } }
 @keyframes fb-quiet-again { 0%, 75% { opacity: 1; } to { opacity: 0; } }
+
+
+/* Direction confirmation and power are separate visual beats. */
+.aim-clock { height: 3px; margin-top: 7px; border-radius: 99px; overflow: hidden; background: #293752; visibility: hidden; }
+.aim-clock i { display: block; width: 100%; height: 100%; transform-origin: left center;
+  transform: scaleX(var(--aim-progress, 0)); background: #a3fad9; }
+.aim-meter[data-phase="aim"] .aim-clock i { will-change: transform; }
+.aim-meter[data-phase="aim"] .aim-clock { visibility: visible; }
+.aim-phase-locked { display: none; }
+.aim-meter[data-phase="charge"] .aim-phase-aim { display: none; }
+.aim-meter[data-phase="charge"] .aim-phase-locked { display: inline; color: #a3fad9; }
+.aim-meter[data-phase="charge"] { border-color: #497b77; }
+.meter.show[data-phase="aim"] { opacity: .34; }
+.meter[data-phase="timeout"] { border-color: var(--red); }
+
+/* Move the dot in the compositor rather than writing its layout position. */
+.aim-track b, .aim-meter[data-centered=true] .aim-track b {
+  left: 0; width: 100%; height: 0; margin-left: 0; box-shadow: none;
+  background: none; transform: translateX(calc(var(--aim-pos, 50%) - 50%));
+}
+.aim-meter.show .aim-track b { will-change: transform; }
+.aim-track b::after { content:""; display:block; position:absolute; left:50%; width:10px; height:10px;
+  transform:translateX(-50%); border-radius:50%; background:#ffcf69; box-shadow:0 0 0 1px #0a1725; }
+.aim-meter[data-centered=true] .aim-track b::after { background:#a3fad9; }

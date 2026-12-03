@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>声音自检 · SHOOT 三分大赛</title>
-<link rel="stylesheet" href="/css/audio-check.css?v=1">
+<link rel="stylesheet" href="/css/audio-check.css?v=2">
 </head>
 <body class="audio-check-page">
 <main>
@@ -16,6 +16,14 @@
   <audio aria-label="播放两声提示音" controls preload="none" src="/audio/speaker-check-v1.mp3"></audio>
   <h2>再听一段配乐</h2>
   <audio aria-label="试听游戏背景音乐" controls preload="none" src="/audio/arena-loop-v2.mp3"></audio>
+  <h2 id="court-sounds">球场音效逐个试听</h2>
+  <p>这是比赛里碰撞时用的四个独立音轨。点各自的播放按钮，不用开始比赛。</p>
+  <div class="court-sound-tests" aria-labelledby="court-sounds">
+    <div><h3>撞篮板</h3><audio aria-label="试听撞篮板" controls preload="none" src="/audio/court-board-v1.mp3"></audio></div>
+    <div><h3>球落地</h3><audio aria-label="试听球落地" controls preload="none" src="/audio/court-floor-v1.mp3"></audio></div>
+    <div><h3>打铁</h3><audio aria-label="试听打铁" controls preload="none" src="/audio/court-rim-v1.mp3"></audio></div>
+    <div><h3>刷网</h3><audio aria-label="试听刷网" controls preload="none" src="/audio/court-net-v1.mp3"></audio></div>
+  </div>
   <ul>
     <li>如果这页有声，回到游戏点「开启 / 试音」。</li>
     <li>如果这里也没声，播放时调高媒体音量，然后在控制中心确认声音输出是「iPhone」，不是蓝牙耳机或 AirPlay。也可关掉静音再对比一次。</li>

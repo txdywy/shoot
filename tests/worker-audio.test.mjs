@@ -32,6 +32,14 @@ test('Safari probe and effect seeks get exact 206 slices and valid MIME', async(
   assert.equal(calls[0].headers.has('Range'),false);
  }
 });
+test('all four direct game sounds support the Safari audio probe', async()=>{
+ for (const file of ['board','floor','rim','net']) {
+   const {get}=fixture();
+   const r=await get({Range:'bytes=0-1'}, '/audio/court-'+file+'-v1.mp3');
+   assert.equal(r.status,206);
+   assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[0,1]);
+ }
+});
 test('invalid bounds, unsupported range syntax, stale validators and HEAD', async()=>{
  const {get}=fixture();
  for(const Range of ['bytes=99-100','bytes=8-2','bytes=-0']){

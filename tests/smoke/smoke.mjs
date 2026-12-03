@@ -54,8 +54,8 @@ async function hold(page, ms) {
 async function targetMs(page) {
   return page.evaluate(async () => {
     const s = window.__shoot.app.shooter;
-    const { CHARGE_SCALE } = await import('/js/control.js');
-    return s.fill * CHARGE_SCALE * Math.pow(s.target, 1 / 1.25) * 1000;
+    const { CHARGE_SCALE, AIM_SEC } = await import('/js/control.js');
+    return (AIM_SEC + s.fill * CHARGE_SCALE * Math.pow(s.target, 1 / 1.25)) * 1000;
   });
 }
 
@@ -126,15 +126,16 @@ async function run(viewport, label) {
       }));
       send('pointerdown', {pointerId: 1, clientX: 150, isPrimary: true});
       const started = g.holding;
+      const aimFirst = mark.dataset.phase === 'aim' && document.getElementById('meterFill').style.transform === 'scaleY(0)';
       const before = mark.style.getPropertyValue('--aim-pos');
       send('pointerup', {pointerId: 2, clientX: 150, isPrimary: false});
       const ignoredSecondFinger = g.holding;
       send('pointermove', {pointerId: 1, clientX: 102, isPrimary: true});
       const moved = mark.style.getPropertyValue('--aim-pos') !== before;
       send('pointercancel', {pointerId: 1, isPrimary: true});
-      return {started, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
+      return {started, aimFirst, ignoredSecondFinger, moved, attempts: g.round.attempts, holding: g.holding};
     });
-    assert.deepEqual(sequence, {started: true, ignoredSecondFinger: true, moved: true, attempts: 0, holding: false});
+    assert.deepEqual(sequence, {started: true, aimFirst: true, ignoredSecondFinger: true, moved: true, attempts: 0, holding: false});
   }
   await page.locator('#pauseBtn').click();
   await page.waitForSelector('#pause.show');
@@ -205,19 +206,31 @@ async function run(viewport, label) {
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
   await hold(page, t2);
-  // Feed the same collision records emitted by physics to the real game loop
-  // while the projectile is in play. Verify the native sprite hears all three.
-  await page.waitForFunction(() => window.__shoot.app.game.flying.length > 0);
-  await page.evaluate(() => {
-    const f=window.__shoot.app.game.flying[0].phys;
-    window.audioCheck.cueSeeks.length=0;
-    f.events.push({type:'rim',speed:2},{type:'board',speed:3},{type:'net',speed:2});
+  // Use ordinary physics, not injected sound events. With audible fixed files
+  // the HTML player clock must enter the sample for each kind of contact.
+  await page.evaluate(async () => {
+    const { createBall, BOARD_Z, BALL_R, RIM_H, RIM_R, RIM_TUBE } = await import('/js/shot.js');
+    const { app, world } = window.__shoot;
+    const g = app.game;
+    const contacts = [
+      [{x:.50,y:3.4,z:BOARD_Z+BALL_R+.002},{x:0,y:0,z:-5}],
+      [{x:2,y:BALL_R+.002,z:4},{x:0,y:-5,z:0}],
+      [{x:RIM_R+BALL_R+RIM_TUBE+.002,y:RIM_H,z:0},{x:-3,y:0,z:0}],
+      [{x:0,y:RIM_H+.002,z:0},{x:0,y:-5,z:0}],
+    ];
+    for (const [p, v] of contacts) {
+      g.flying.push({slot:world.launch('regular',p),shot:{practice:true,type:'regular',points:0},
+        phys:createBall(p,v),decided:true,acc:0,evIdx:0,life:0});
+    }
+  });
+  await page.evaluate(async () => {
+    const { getAudioStatus } = await import('/js/audio.js');
+    window.readCourtSoundStatus = () => getAudioStatus().court;
   });
   await page.waitForFunction(() => {
-    const s=window.audioCheck.cueSeeks;
-    const r=s.indexOf(2.6), b=s.indexOf(3.5), n=s.indexOf(4.75);
-    return r>=0 && b>r && n>b;
-  },null,{timeout:10000});
+    const court=window.readCourtSoundStatus();
+    return ['board','bounce','rim','swish'].every(key=>court?.[key]?.lastAudible>0);
+  },null,{timeout:12000});
   await page.waitForTimeout(2500);
   const ps = await page.evaluate(() => window.__shoot.app.game.practiceShots);
   if (ps !== 1) throw new Error(`practice shots ${ps}`);

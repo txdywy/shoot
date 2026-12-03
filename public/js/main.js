@@ -8,7 +8,7 @@ import {
   meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchAimedShot, G, BALL_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
-import { staminaAt, shotControl, aimAt, aimResidual, dragShift, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC } from './control.js';
+import { staminaAt, shotControl, aimAt, aimResidual, dragShift, drawBias, cpuShooter, shotHandSign, baseEyeHeight, jumpTiming, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, AIM_SEC, beginGesture, updateGesture, chargeElapsed, chargeDeadline, keyboardAimShift } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setSound, setMusic, setMusicMode, vibrate, testSound, getAudioStatus } from './audio.js';
@@ -897,8 +897,8 @@ function updateHint() {
   const hint = $('hintBar');
   const show = !settings.hintSeen && app.game && app.game.started;
   if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
-    ? '每球会偏一侧：按住并拖回中间，绿区松手'
-    : '按住空格，用 ← / → 拉回中间，绿区松手';
+    ? '按住先拖回中间；锁定后等力度进绿区，再松手'
+    : '按住空格，先用 ← / → 校准；锁定后等绿区松手';
   hint.classList.toggle('show', !!show);
 }
 
@@ -1019,7 +1019,29 @@ function updateAim(g, force = false) {
   }
   panel.style.setProperty('--aim-pos', `${50 + rounded / 2.2}%`);
   panel.dataset.centered = String(centered);
-  panel.dataset.correction = centered ? '已对准' : aim < 0 ? '向右微调 →' : '← 向左微调';
+  panel.dataset.correction = centered ? '已对准 · 等锁定' : aim < 0 ? '向右微调 →' : '← 向左微调';
+}
+
+function advanceKeyAim(g, at) {
+  if (!g.aimKey || g.gesture.lockedAim !== null) return;
+  const until = Math.min(at, g.gesture.chargeAt);
+  if (until <= g.aimKeyAt) return;
+  g.aimShift = keyboardAimShift(g.control.sway, g.aimShift, g.aimKey === 'ArrowLeft' ? -1 : 1, until - g.aimKeyAt);
+  g.aimKeyAt = until;
+  updateAim(g);
+}
+
+function advanceGesture(g, at) {
+  advanceKeyAim(g, at);
+  if (!updateGesture(g.gesture, at, aimValue(g))) return;
+  g.aimKey = null;
+  const panel = $('aimMeter');
+  panel.style.setProperty('--aim-progress', '1');
+  panel.dataset.phase = 'charge';
+  panel.dataset.correction = '方向已锁定 · 绿区松手';
+  $('meter').dataset.phase = 'charge';
+  g.motion = { start: g.gesture.chargeAt, rel: null, plan: motionPlan(app.shooter, g.control.fill, g.control.jumpScale) };
+  vibrate(8);
 }
 
 function canShoot(g, at = now()) {
@@ -1041,9 +1063,16 @@ function startHold(at = now()) {
     settings.difficulty, g.kind === 'practice');
   g.shotContext = { ...currentContext(g), ...g.control };
   g.aimShift = 0;
-  g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
+  g.aimKey = null;
+  g.gesture = beginGesture(at);
+  g.motion = null;
   layoutMeter(g);
-  $('aimMeter').classList.add('show');
+  $('meter').dataset.phase = 'aim';
+  const panel = $('aimMeter');
+  panel.dataset.phase = 'aim';
+  panel.style.setProperty('--aim-progress', '0');
+  g.lastAimProgress = 0;
+  panel.classList.add('show');
   updateAim(g, true);
   sfx.gather();
   if (!settings.hintSeen) {
@@ -1058,6 +1087,7 @@ function clearInput(g) {
   const pointer = g.pointer;
   g.pointer = null;
   g.key = null;
+  g.aimKey = null;
   if (pointer !== null && touchEl.hasPointerCapture?.(pointer)) touchEl.releasePointerCapture(pointer);
   $('aimMeter').classList.remove('show');
 }
@@ -1071,10 +1101,17 @@ function cancelHold(g) {
 }
 
 function endHold(g, at = now()) {
-  if (!g?.holding) return;
+  if (!g?.holding || settleTimeout(g, at)) return;
   syncRoundTime(g, at);
   if (!g.holding || g.over) return;
-  shoot(g, Math.min(at - g.holdStart, overTime(g.control.fill)));
+  const elapsed = chargeElapsed(g.gesture, at);
+  if (!elapsed) {
+    cancelHold(g);
+    feedback('先校准方向，再等力度', 'bad');
+    return;
+  }
+  advanceGesture(g, at);
+  shoot(g, elapsed);
 }
 
 function eventSec(e) {
@@ -1093,22 +1130,25 @@ touchEl.addEventListener('pointerdown', (e) => {
   g.pointerWidth = aimViewportWidth;
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
-function moveAim(g, x) {
+function moveAim(g, x, at) {
+  if (g.gesture.lockedAim !== null) return;
+  if (at >= g.gesture.chargeAt) { advanceGesture(g, at); return; }
   const shift = dragShift(x - g.pointerX, g.pointerWidth);
   g.aimShift = shift;
   updateAim(g);
 }
 touchEl.addEventListener('pointermove', (e) => {
   const g = app.game;
-  if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX);
+  if (g?.holding && g.pointer === e.pointerId) moveAim(g, e.clientX, eventSec(e));
 });
 touchEl.addEventListener('pointerup', (e) => {
   if (e.isTrusted) unlockAudio();
   const g = app.game;
   if (!g?.holding || g.pointer !== e.pointerId) return;
   e.preventDefault();
-  moveAim(g, e.clientX);
-  endHold(g, eventSec(e));
+  const at = eventSec(e);
+  moveAim(g, e.clientX, at);
+  endHold(g, at);
 });
 for (const event of ['pointercancel', 'lostpointercapture']) {
   touchEl.addEventListener(event, (e) => {
@@ -1131,15 +1171,26 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat && startHold(eventSec(e))) g.key = e.code;
   } else if (g.holding && g.key && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
     e.preventDefault();
-    g.aimShift = Math.max(-1.65, Math.min(1.65, g.aimShift + (e.code === 'ArrowLeft' ? -0.13 : 0.13)));
+    const at = eventSec(e);
+    advanceGesture(g, at);
+    if (g.gesture.lockedAim !== null || e.repeat) return;
+    g.aimKey = e.code;
+    g.aimKeyAt = at;
+    g.aimShift = keyboardAimShift(g.control.sway, g.aimShift, e.code === 'ArrowLeft' ? -1 : 1, 0, true);
     updateAim(g);
   }
 });
 window.addEventListener('keyup', (e) => {
   const g = app.game;
-  if (g?.holding && g.key === e.code) {
+  if (!g?.holding) return;
+  const at = eventSec(e);
+  if (g.key === e.code) {
     e.preventDefault();
-    endHold(g, eventSec(e));
+    endHold(g, at);
+  } else if (g.aimKey === e.code) {
+    e.preventDefault();
+    advanceGesture(g, at);
+    g.aimKey = null;
   }
 });
 window.addEventListener('blur', () => cancelHold(app.game));
@@ -1157,7 +1208,7 @@ function shoot(g, hold) {
   const ctx = g.shotContext;
   const judge = judgeRelease(hold, s, ctx);
   const err = releaseErrors(judge, s);
-  const aim = aimResidual(aimValue(g), g.control.aimCenter);
+  const aim = aimResidual(g.gesture.lockedAim, g.control.aimCenter);
   const centered = aim === 0;
   const perfect = judge.grade === 'perfect' && centered;
   // 用真实松手时间计算手和镜头的位置，避免低帧率时取到上一帧的出手高度。
@@ -1170,20 +1221,10 @@ function shoot(g, hold) {
   const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
   const { velocity, spin } = launchAimedShot(from, s.arc, err, aim);
   const ballType = ctx.ballType;
-  let shot = null;
-  if (g.kind === 'practice') {
-    shot = { type: ballType, points: 0, practice: true };
-    g.practiceShots += 1;
-  } else {
-    const before = g.round.spotIndex;
-    const bi = g.round.ballIndex;
-    world.takeRackBall(before, bi);
-    shot = g.round.take();
-  }
+  const shot = takeHeldBall(g);
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.biasSample = null;
   g.flying.push({ slot, shot, aim, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
@@ -1205,6 +1246,52 @@ function shoot(g, hold) {
   sfx.release(perfect);
   vibrate(perfect ? 18 : 8);
 
+  prepareNextBall(g);
+}
+
+function takeHeldBall(g) {
+  const ballType = g.shotContext.ballType;
+  let shot;
+  if (g.kind === 'practice') {
+    shot = { type: ballType, points: 0, practice: true };
+    g.practiceShots += 1;
+  } else {
+    const before = g.round.spotIndex;
+    const bi = g.round.ballIndex;
+    world.takeRackBall(before, bi);
+    shot = g.round.take();
+  }
+  g.biasSample = null;
+  return shot;
+}
+
+function settleTimeout(g, at) {
+  if (!g?.holding) return false;
+  const deadline = chargeDeadline(g.gesture, overTime(g.control.fill));
+  if (at < deadline) return false;
+  // Unblock ordering even if a lagged frame crosses both clocks at once.
+  // A ball whose charge expired first is a miss; after the game buzzer it is unattempted.
+  syncRoundTime(g, deadline);
+  if (!g.holding || g.over) return true;
+  cancelHold(g);
+  world.handBall.visible = false;
+  world.arms.hide();
+  const shot = takeHeldBall(g);
+  resolveShot(g, { shot, phys: { made: false }, timeout: true });
+  setMeterFill(100);
+  const meter = $('meter');
+  meter.classList.add('show', 'bad');
+  meter.dataset.phase = 'timeout';
+  setTimeout(() => {
+    if (app.game === g && !g.holding) meter.classList.remove('show');
+  }, 400);
+  feedback('蓄力超时 · 下一球', 'bad');
+  vibrate(12);
+  prepareNextBall(g);
+  return true;
+}
+
+function prepareNextBall(g) {
   // 下一个球
   if (g.kind === 'practice') {
     g.readyAt = now() + GRAB_SEC;
@@ -1278,7 +1365,7 @@ function resolveShot(g, f) {
     world.burstFlashes(f.shot.type === 'regular' ? 4 : 10);
     world.setCheer(f.shot.type !== 'regular' || g.streak >= 4 ? 1 : 0.55);
   } else {
-    popup(f.phys.touchedRim ? '弹框而出' : '没进', 'miss');
+    if (!f.timeout) popup(f.phys.touchedRim ? '弹框而出' : '没进', 'miss');
     if (f.phys.touchedRim) sfx.groan();
     world.setCheer(0.12);
   }
@@ -1458,6 +1545,7 @@ function motionCamera(out, base, motion, bob = 0) {
 function stepGame(g, dt) {
   const s = app.shooter;
   const at = now();
+  settleTimeout(g, at);
   syncRoundTime(g, at);
 
   // 镜头移动（换架时小跑过去，镜头随步子轻轻起伏）
@@ -1475,12 +1563,22 @@ function stepGame(g, dt) {
   const hb = world.handBall;
   const hp = handPose();
   let mo = null;
+  if (g.holding) {
+    advanceGesture(g, at);
+    if (g.gesture.lockedAim === null) {
+      const progress = Math.round(Math.max(0, Math.min(1, (at - g.holdStart) / AIM_SEC)) * 1000);
+      if (g.lastAimProgress !== progress) {
+        g.lastAimProgress = progress;
+        $('aimMeter').style.setProperty('--aim-progress', String(progress / 1000));
+      }
+    }
+  }
   if (g.motion) {
-    mo = motionAt(g.motion.plan, now() - g.motion.start, g.motion.rel);
+    mo = motionAt(g.motion.plan, at - g.motion.start, g.motion.rel);
     if (mo.done && !g.holding) g.motion = null;
   }
   if (g.holding) {
-    const hold = at - g.holdStart;
+    const hold = chargeElapsed(g.gesture, at);
     const v = meterValue(hold, g.control.fill);
     setMeterFill(Math.min(100, (v / 1.12) * 100));
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
@@ -1489,7 +1587,6 @@ function stepGame(g, dt) {
     chargeBallPosition(hb.position, s, hp, mo);
     hb.rotation.x = -L * 0.9;
     world.arms.hold(hb.position, BALL_R * hb.scale.x, L);
-    if (hold >= overTime(g.control.fill)) shoot(g, overTime(g.control.fill));
   } else if (!world.arms.busy() && (canShoot(g) || (g.started && !g.over && now() >= g.readyAt - 0.25 && g.camT >= 1))) {
     // 拿球：从右下方抬进画面
     const ready = Math.min(1, Math.max(0, 1 - (g.readyAt - now()) / 0.25));
