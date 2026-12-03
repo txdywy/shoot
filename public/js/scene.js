@@ -1,11 +1,13 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
+import { buildArena, shotClock } from './arena.js';
+import { createArms } from './arms.js';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
   spotPosition,
 } from './shot.js';
 
-const COURT = { minX: -9.5, maxX: 9.5, minZ: -3.2, maxZ: 13.6 };
+const COURT = { minX: -10.4, maxX: 10.4, minZ: -6.0, maxZ: 14.0 };
 const HALF_W = 7.62;
 const HALF_LEN = 14.33; // 底线到中线
 
@@ -29,43 +31,87 @@ function floorTexture(maxAniso) {
     const sx = texW / W;
     const px = (x) => (x - COURT.minX) * sx;
     const pz = (z) => (z - COURT.minZ) * sx;
-    // 场外区域
-    ctx.fillStyle = '#0e2149';
-    ctx.fillRect(0, 0, texW, texH);
-    // 木地板：沿球场纵向的木条
+    // 枫木地板铺满整块（包括边线外的场边区域），木条沿球场纵向
     const x0 = px(-HALF_W);
     const x1 = px(HALF_W);
     const z0 = pz(BASELINE_Z);
     const z1 = pz(BASELINE_Z + HALF_LEN);
-    const plank = 0.075 * sx;
+    const plank = 0.057 * sx; // 2.25 英寸宽的木条
     let seed = 7;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     };
-    for (let x = x0; x < x1; x += plank) {
-      let z = z0 - rnd() * 3 * sx;
-      while (z < z1) {
-        const len = (1.2 + rnd() * 2.4) * sx;
-        const l = 58 + rnd() * 10;
-        ctx.fillStyle = `hsl(${29 + rnd() * 5}, ${52 + rnd() * 10}%, ${l}%)`;
-        ctx.fillRect(x, Math.max(z, z0), plank - 1, Math.min(len, z1 - z) - 1);
+    ctx.fillStyle = '#c99a62';
+    ctx.fillRect(0, 0, texW, texH);
+    for (let x = 0; x < texW; x += plank) {
+      let z = -rnd() * 3 * sx;
+      while (z < texH) {
+        const len = (0.9 + rnd() * 2.2) * sx;
+        const l = 57 + rnd() * 9;
+        ctx.fillStyle = `hsl(${28 + rnd() * 6}, ${46 + rnd() * 12}%, ${l}%)`;
+        ctx.fillRect(x, z, plank, len);
+        // 木条内的细纹
+        ctx.fillStyle = `rgba(110,60,20,${0.05 + rnd() * 0.06})`;
+        for (let k = 0; k < 2; k += 1) ctx.fillRect(x + rnd() * plank, z, 0.8, len);
+        // 木条接缝
+        ctx.fillStyle = 'rgba(70,38,12,0.35)';
+        ctx.fillRect(x, z, plank, 1);
         z += len;
       }
+      ctx.fillStyle = 'rgba(70,38,12,0.22)';
+      ctx.fillRect(x, 0, 1, texH);
     }
-    // 木纹
-    ctx.globalAlpha = 0.06;
-    for (let i = 0; i < 3500; i += 1) {
+    // 木纹斑点
+    ctx.globalAlpha = 0.05;
+    for (let i = 0; i < 5000; i += 1) {
       ctx.fillStyle = rnd() > 0.5 ? '#5a3010' : '#fff1d6';
-      ctx.fillRect(x0 + rnd() * (x1 - x0), z0 + rnd() * (z1 - z0), 1.5, 6 + rnd() * 30);
+      ctx.fillRect(rnd() * texW, rnd() * texH, 1.5, 6 + rnd() * 30);
     }
     ctx.globalAlpha = 1;
+
+    // 场外区域刷全明星深蓝（木纹隐约透出来），边线内侧留一道金线
+    ctx.fillStyle = 'rgba(12,28,70,0.9)';
+    ctx.fillRect(0, 0, texW, z0);
+    ctx.fillRect(0, z0, x0, texH - z0);
+    ctx.fillRect(x1, z0, texW - x1, texH - z0);
+    ctx.fillStyle = '#e8b83a';
+    const gold = 0.06 * sx;
+    ctx.fillRect(x0 - gold * 2.2, z0 - gold * 2.2, x1 - x0 + gold * 4.4, gold);
+    ctx.fillRect(x0 - gold * 2.2, z0 - gold * 2.2, gold, texH);
+    ctx.fillRect(x1 + gold * 1.2, z0 - gold * 2.2, gold, texH);
+    // 底线后面的场边字
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `900 ${0.62 * sx}px "Arial Black", Impact, sans-serif`;
+    ctx.fillText('ALL-STAR', px(-5.2), pz(BASELINE_Z - 1.1));
+    ctx.fillText('SATURDAY', px(5.2), pz(BASELINE_Z - 1.1));
+    ctx.fillStyle = '#e8b83a';
+    ctx.font = `900 ${0.3 * sx}px "Arial Black", Impact, sans-serif`;
+    ctx.fillText('3-POINT CONTEST', px(-5.2), pz(BASELINE_Z - 0.55));
+    ctx.fillText('SHOOT ARENA', px(5.2), pz(BASELINE_Z - 0.55));
+    ctx.restore();
 
     // 油漆区（全明星蓝）和三分线外的渐变
     const keyW = 4.88;
     const ftZ = BASELINE_Z + 5.79;
-    ctx.fillStyle = 'rgba(29,62,138,0.92)';
+    ctx.fillStyle = 'rgba(16,40,104,0.93)';
     ctx.fillRect(px(-keyW / 2), z0, keyW * sx, pz(ftZ) - z0);
+    // 油漆区里的一颗星（自创图案）
+    ctx.save();
+    ctx.translate(px(0), pz(ftZ - 1.4));
+    ctx.fillStyle = 'rgba(232,184,58,0.85)';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i += 1) {
+      const rr = (i % 2 ? 0.28 : 0.7) * sx;
+      const an = -Math.PI / 2 + (i * Math.PI) / 5;
+      ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
 
     // 白线
     const line = 0.05 * sx;
@@ -207,78 +253,6 @@ function ballTexture(kind) {
       }
       ctx.stroke();
     });
-  });
-}
-
-// ---------- 观众席 ----------
-function buildCrowd(scene) {
-  const fanGeo = new THREE.BoxGeometry(0.42, 0.62, 0.32);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const positions = [];
-  // 底线后方看台
-  for (let row = 0; row < 14; row += 1) {
-    const z = -6.2 - row * 0.85;
-    const y = 0.6 + row * 0.55;
-    for (let x = -13; x <= 13; x += 0.55) positions.push([x + (row % 2) * 0.27, y, z, 0]);
-  }
-  // 两侧看台
-  [-1, 1].forEach((side) => {
-    for (let row = 0; row < 12; row += 1) {
-      const x = side * (11.2 + row * 0.85);
-      const y = 0.6 + row * 0.55;
-      for (let z = -5; z <= 15; z += 0.55) positions.push([x, y, z + (row % 2) * 0.27, side]);
-    }
-  });
-  const mesh = new THREE.InstancedMesh(fanGeo, mat, positions.length);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const palette = ['#e63946', '#f1faee', '#a8dadc', '#457b9d', '#1d3557', '#ffb703', '#fb8500', '#2a9d8f', '#9b5de5', '#f15bb5', '#222222', '#ffffff'];
-  const color = new THREE.Color();
-  positions.forEach((p, i) => {
-    const s = 0.85 + Math.random() * 0.3;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), p[3] ? (p[3] * Math.PI) / 2 : 0);
-    m.compose(new THREE.Vector3(p[0], p[1] + Math.random() * 0.08, p[2]), q, new THREE.Vector3(s, s, s));
-    mesh.setMatrixAt(i, m);
-    color.set(palette[Math.floor(Math.random() * palette.length)]);
-    color.multiplyScalar(0.6 + Math.random() * 0.4);
-    mesh.setColorAt(i, color);
-  });
-  scene.add(mesh);
-
-  // 看台台阶
-  const standMat = new THREE.MeshLambertMaterial({ color: 0x0b1530 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(30, 9, 13), standMat);
-  back.position.set(0, 4.2 - 0.6, -12.5);
-  back.rotation.x = -0.57;
-  scene.add(back);
-  [-1, 1].forEach((side) => {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(11, 8, 26), standMat);
-    s.position.set(side * 16.4, 3.0, 5);
-    s.rotation.z = side * 0.57;
-    scene.add(s);
-  });
-  return mesh;
-}
-
-function bannerTexture() {
-  return canvasTex(1024, 192, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, 0);
-    g.addColorStop(0, '#0b1a3d');
-    g.addColorStop(0.5, '#1d3e8a');
-    g.addColorStop(1, '#0b1a3d');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#ffd23f';
-    ctx.fillRect(0, h - 10, w, 10);
-    ctx.fillRect(0, 0, w, 6);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '900 92px "Arial Black", Impact, sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('3-POINT CONTEST', w / 2, h / 2 - 8);
-    ctx.font = '900 30px "Arial Black", Impact, sans-serif';
-    ctx.fillStyle = '#ffd23f';
-    ctx.fillText('ALL-STAR SATURDAY NIGHT · SHOOT', w / 2, h - 34);
   });
 }
 
@@ -492,90 +466,110 @@ export function createWorld(canvas) {
   renderer.toneMappingExposure = 1.05;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x070d1f);
-  scene.fog = new THREE.Fog(0x0a1530, 20, 46);
+  scene.background = new THREE.Color(0x03050b);
+  scene.fog = new THREE.Fog(0x050a1a, 24, 52);
 
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 90);
   scene.add(camera);
 
   // 灯光：只用半球光和两盏平行光。点光源要逐像素算衰减，在手机上很贵。
-  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a321c, 1.7));
-  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a321c, 1.55));
+  const key = new THREE.DirectionalLight(0xffffff, 1.9);
   key.position.set(3, 14, 9);
   scene.add(key);
   const fill = new THREE.DirectionalLight(0xfff2d8, 1.1);
   fill.position.set(-2, 9, 6);
   scene.add(fill);
 
-  // 地板
+  const arena = buildArena(scene, renderer);
+
+  // 地板：Phong + 环境贴图，球场上方的灯和看台的 LED 会在亮漆地板上反出光带
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const W = COURT.maxX - COURT.minX;
   const D = COURT.maxZ - COURT.minZ;
+  const floorMap = floorTexture(Math.min(8, maxAniso));
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    // Phong 比 PBR 便宜很多，地板占了半个屏幕，这里最影响帧率
-    new THREE.MeshPhongMaterial({ map: floorTexture(Math.min(8, maxAniso)), shininess: 38, specular: 0x3a3226 }),
+    new THREE.MeshPhongMaterial({
+      map: floorMap,
+      shininess: 60,
+      specular: 0x4a3c2c,
+      envMap: arena.envMap,
+      combine: THREE.AddOperation,
+      reflectivity: 0.32,
+    }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set((COURT.minX + COURT.maxX) / 2, 0, (COURT.minZ + COURT.maxZ) / 2);
   scene.add(floor);
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ color: 0x081127 }));
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshLambertMaterial({ color: 0x0a0f1e }));
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.01;
   scene.add(outer);
 
-  buildCrowd(scene);
+  // 两点之间放一根方管
+  const beam = (mat, w, h, a, b) => {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, dir.length()), mat);
+    m.position.copy(a).addScaledVector(dir, 0.5);
+    m.lookAt(b);
+    return m;
+  };
 
-  // 底线后方的大横幅
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.25), new THREE.MeshBasicMaterial({ map: bannerTexture() }));
-  banner.position.set(0, 7.6, -10.5);
-  banner.rotation.x = 0.12;
-  scene.add(banner);
-  // 场边广告板
-  const boardAd = new THREE.Mesh(new THREE.BoxGeometry(18, 0.9, 0.2), new THREE.MeshBasicMaterial({ map: bannerTexture() }));
-  boardAd.position.set(0, 0.45, BASELINE_Z - 3.4);
-  scene.add(boardAd);
-
-  // 球馆后墙和顶部灯带
-  const wallTex = canvasTex(512, 256, (ctx, w, h) => {
+  // 篮架：NBA 那种带大护垫的落地式篮架
+  const hoop = new THREE.Group();
+  const steel = new THREE.MeshPhongMaterial({ color: 0x2c3038, shininess: 40, specular: 0x555a66 });
+  const padTex = canvasTex(256, 256, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#04070f');
-    g.addColorStop(0.55, '#0c1a3a');
-    g.addColorStop(1, '#142a5a');
+    g.addColorStop(0, '#173a8c');
+    g.addColorStop(1, '#0d2563');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 14; i += 1) {
-      ctx.fillStyle = 'rgba(255,240,210,0.55)';
-      ctx.fillRect(18 + i * 35, 22, 16, 5);
+    // 护垫的缝线
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = '#e8b83a';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i += 1) {
+      const rr = i % 2 ? 22 : 54;
+      const an = -Math.PI / 2 + (i * Math.PI) / 5;
+      ctx.lineTo(w / 2 + Math.cos(an) * rr, h * 0.42 + Math.sin(an) * rr);
     }
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '900 40px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SHOOT', w / 2, h * 0.82);
   });
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(60, 26), new THREE.MeshBasicMaterial({ map: wallTex, fog: false }));
-  wall.position.set(0, 12, -24);
-  scene.add(wall);
-  [-1, 1].forEach((side) => {
-    const sw = new THREE.Mesh(new THREE.PlaneGeometry(60, 26), new THREE.MeshBasicMaterial({ map: wallTex, fog: false }));
-    sw.position.set(side * 26, 12, 6);
-    sw.rotation.y = -side * Math.PI / 2;
-    scene.add(sw);
-  });
-
-  // 篮架
-  const hoop = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.5, metalness: 0.6 });
-  const pad = new THREE.MeshStandardMaterial({ color: 0x1d3e8a, roughness: 0.8 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 2.2), pad);
-  base.position.set(0, 0.55, BASELINE_Z - 2.6);
+  const pad = new THREE.MeshLambertMaterial({ color: 0x173a8c });
+  const padFace = new THREE.MeshLambertMaterial({ map: padTex });
+  // 底座（前面和侧面印图案）
+  const baseZ = BASELINE_Z - 2.75;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 2.3), [padFace, padFace, pad, pad, padFace, pad]);
+  base.position.set(0, 0.575, baseZ);
   hoop.add(base);
-  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.4, 0.28), steel);
-  pole.position.set(0, 2.6, BASELINE_Z - 2.4);
-  hoop.add(pole);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 2.3), steel);
-  arm.position.set(0, 3.9, BASELINE_Z - 1.2);
-  arm.rotation.x = -0.25;
-  hoop.add(arm);
-  const armPad = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, 0.4), pad);
-  armPad.position.set(0, 3.3, BOARD_Z - 0.35);
-  hoop.add(armPad);
+  // 立柱、悬臂和斜撑（外面裹着蓝色护垫）
+  const colTop = new THREE.Vector3(0, 3.85, baseZ - 0.7);
+  const colBot = new THREE.Vector3(0, 1.1, baseZ - 0.7);
+  hoop.add(beam(pad, 0.5, 0.5, colBot, colTop));
+  const armEnd = new THREE.Vector3(0, 3.45, BOARD_Z - 0.32);
+  hoop.add(beam(pad, 0.46, 0.4, colTop, armEnd));
+  hoop.add(beam(steel, 0.14, 0.14, new THREE.Vector3(0, 1.15, baseZ + 0.9), new THREE.Vector3(0, 3.1, BOARD_Z - 1.0)));
+  // 篮板背后的钢架
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0x16181e });
+  const fz = BOARD_Z - 0.09;
+  const fy = (BOARD.top + BOARD.bottom) / 2;
+  const boardGroup = new THREE.Group();
+  hoop.add(boardGroup);
+  [[1.5, 0.06, 0, BOARD.top - 0.12], [1.5, 0.06, 0, BOARD.bottom + 0.12], [0.06, 0.82, -0.72, fy], [0.06, 0.82, 0.72, fy], [0.07, 0.82, 0, fy]].forEach(([w, h, x, y]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), frameMat);
+    m.position.set(x, y, fz);
+    boardGroup.add(m);
+  });
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.2), frameMat);
+  mount.position.set(0, 3.45, BOARD_Z - 0.2);
+  boardGroup.add(mount);
 
   // 篮板（钢化玻璃）
   const boardH = BOARD.top - BOARD.bottom;
@@ -584,8 +578,6 @@ export function createWorld(canvas) {
     new THREE.MeshBasicMaterial({ color: 0xbfd8f0, transparent: true, opacity: 0.16, depthWrite: false }),
   );
   glass.position.set(0, (BOARD.top + BOARD.bottom) / 2, BOARD_Z - 0.018);
-  const boardGroup = new THREE.Group();
-  hoop.add(boardGroup);
   boardGroup.add(glass);
   const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const edge = 0.05;
@@ -593,12 +585,20 @@ export function createWorld(canvas) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), mat);
     bar.position.set(x, y, BOARD_Z - 0.01);
     boardGroup.add(bar);
+    return bar;
   };
   const midY = (BOARD.top + BOARD.bottom) / 2;
   addBar(BOARD.halfW * 2, edge, 0, BOARD.top - edge / 2);
   addBar(BOARD.halfW * 2, edge, 0, BOARD.bottom + edge / 2);
   addBar(edge, boardH, -BOARD.halfW + edge / 2, midY);
   addBar(edge, boardH, BOARD.halfW - edge / 2, midY);
+  // 篮板四周的红色 LED 灯带：时间到时亮起
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0x3a0505 });
+  const ledIn = 0.035;
+  addBar(BOARD.halfW * 2 - 0.1, 0.018, 0, BOARD.top - 0.07, ledMat);
+  addBar(BOARD.halfW * 2 - 0.1, 0.018, 0, BOARD.bottom + 0.07, ledMat);
+  addBar(0.018, boardH - 0.14, -BOARD.halfW + 0.07 + ledIn * 0, midY, ledMat);
+  addBar(0.018, boardH - 0.14, BOARD.halfW - 0.07, midY, ledMat);
   // 小方框
   const sqW = 0.61;
   const sqH = 0.457;
@@ -607,22 +607,44 @@ export function createWorld(canvas) {
   addBar(sqW, 0.04, 0, sqBottom);
   addBar(0.04, sqH, -sqW / 2, sqBottom + sqH / 2);
   addBar(0.04, sqH, sqW / 2, sqBottom + sqH / 2);
-  // 篮板下沿护垫
-  const bpad = new THREE.Mesh(new THREE.BoxGeometry(BOARD.halfW * 2 + 0.06, 0.08, 0.08), pad);
-  bpad.position.set(0, BOARD.bottom - 0.02, BOARD_Z - 0.02);
+  // 篮板下沿和两侧下半段的护垫
+  const bpad = new THREE.Mesh(new THREE.BoxGeometry(BOARD.halfW * 2 + 0.08, 0.1, 0.1), pad);
+  bpad.position.set(0, BOARD.bottom - 0.03, BOARD_Z - 0.02);
   boardGroup.add(bpad);
+  [-1, 1].forEach((side) => {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.38, 0.1), pad);
+    sp.position.set(side * (BOARD.halfW + 0.02), BOARD.bottom + 0.16, BOARD_Z - 0.02);
+    boardGroup.add(sp);
+  });
+  // 篮板上方的计时器
+  const clock = shotClock();
+  const clockBox = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.3, 0.26), frameMat);
+  clockBox.position.set(0, BOARD.top + 0.2, BOARD_Z - 0.08);
+  boardGroup.add(clockBox);
+  const clockFace = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.25), new THREE.MeshBasicMaterial({ map: clock.tex }));
+  clockFace.position.set(0, BOARD.top + 0.2, BOARD_Z + 0.055);
+  boardGroup.add(clockFace);
+  const clockStrip = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.03, 0.27), ledMat);
+  clockStrip.position.set(0, BOARD.top + 0.36, BOARD_Z - 0.08);
+  boardGroup.add(clockStrip);
 
-  // 篮筐
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xff4f12, roughness: 0.35, metalness: 0.5, emissive: 0x330800 });
+  // 篮筐：可折弹簧篮筐，后面有固定板和弹簧盒
+  const rimMat = new THREE.MeshPhongMaterial({ color: 0xff4a0e, shininess: 70, specular: 0x664433, emissive: 0x2a0600 });
   const rim = new THREE.Mesh(new THREE.TorusGeometry(RIM_R + RIM_TUBE, RIM_TUBE * 1.4, 10, 48), rimMat);
   rim.rotation.x = Math.PI / 2;
   rim.position.set(0, RIM_H, 0);
   const rimGroup = new THREE.Group();
   hoop.add(rimGroup);
   rimGroup.add(rim);
-  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.16), rimMat);
-  bracket.position.set(0, RIM_H - 0.02, BOARD_Z + 0.07);
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.16), rimMat);
+  bracket.position.set(0, RIM_H - 0.015, BOARD_Z + 0.085);
   rimGroup.add(bracket);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.03), rimMat);
+  plate.position.set(0, RIM_H - 0.06, BOARD_Z + 0.015);
+  rimGroup.add(plate);
+  const springBox = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.12), rimMat);
+  springBox.position.set(0, RIM_H - 0.08, BOARD_Z + 0.08);
+  rimGroup.add(springBox);
   const net = buildNet();
   hoop.add(net);
   scene.add(hoop);
@@ -663,6 +685,9 @@ export function createWorld(canvas) {
   const handBall = makeBall('regular');
   handBall.visible = false;
   camera.add(handBall);
+  // 第一人称双手
+  const arms = createArms(camera);
+  const armPose = { hp: { hw: 0.3, hh: 0.3 }, d: 0.62 };
 
   // 球架
   const racksGroup = new THREE.Group();
@@ -829,14 +854,15 @@ export function createWorld(canvas) {
   function burstFlashes(n = 8) {
     flashBoost = Math.max(flashBoost, n);
   }
-  function randomStandPoint(v) {
-    if (Math.random() < 0.55) {
-      const row = Math.floor(Math.random() * 14);
-      return v.set(-12 + Math.random() * 24, 1.2 + row * 0.55, -6.2 - row * 0.85);
-    }
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const row = Math.floor(Math.random() * 12);
-    return v.set(side * (11.2 + row * 0.85), 1.2 + row * 0.55, -4 + Math.random() * 18);
+  const randomStandPoint = arena.standPoint;
+
+  // 时间到：篮板四周和计时器上的红灯亮起
+  let buzzT = 0;
+  function buzzer() {
+    buzzT = 1.6;
+  }
+  function setClock(text) {
+    clock.draw(text);
   }
 
   const netBalls = [];
@@ -862,6 +888,13 @@ export function createWorld(canvas) {
         boardGroup.position.z = 0;
       }
     }
+    arena.update(dt);
+    if (buzzT > 0) {
+      buzzT -= dt;
+      const on = buzzT > 0 && Math.floor(buzzT * 6) % 2 === 0;
+      ledMat.color.setHex(on ? 0xff2a1a : 0x3a0505);
+    }
+    arms.update(dt, armPose.hp, armPose.d);
     netBalls.length = 0;
     for (let i = 0; i < flying.length; i += 1) if (flying[i].active) netBalls.push(flying[i].mesh.position);
     updateNet(net, dt, netBalls, rimDy);
@@ -894,12 +927,12 @@ export function createWorld(canvas) {
     [[S.railGeo, S.rackMat], [S.legGeo, S.rackDark], [S.tagGeo, S.tagMat], [S.standGeo, S.standMat]].forEach(([g, m]) => tmp.add(new THREE.Mesh(g, m)));
     scene.add(tmp);
     const restore = [];
-    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), handBall].forEach((o) => {
+    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), handBall, arms.root].forEach((o) => {
       restore.push([o, o.visible]);
       o.visible = true;
     });
     try {
-      Object.values(textures).forEach((t) => renderer.initTexture(t));
+      [...Object.values(textures), ...arena.textures, floorMap, clock.tex].forEach((t) => renderer.initTexture(t));
       renderer.compile(scene, camera);
     } catch (e) {
       /* ignore */
@@ -936,5 +969,8 @@ export function createWorld(canvas) {
     setRacks, takeRackBall, resetRackBalls, setHandBall,
     launch, placeFlying, release, kickNet, hitRim, hitBoard, burstFlashes,
     update, resize, render, frameFor, warmup, quality,
+    arms, armPose, buzzer, setClock,
+    setCheer: arena.setCheer,
+    drawBig: arena.drawBig,
   };
 }

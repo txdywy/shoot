@@ -320,14 +320,19 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-spot {
   position: absolute;
   top: calc(92px + var(--safe-top));
-  left: 0;
-  right: 0;
-  text-align: center;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(6, 10, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   font-size: 13px;
   font-weight: 800;
   color: #e6ecff;
-  text-shadow: 0 1px 6px #000;
+  pointer-events: none;
 }
+.hud-spot:empty { display: none; }
 .hud-spot b { color: var(--gold); }
 
 .hud-jersey {
