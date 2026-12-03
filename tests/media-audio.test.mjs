@@ -284,3 +284,22 @@ test('muting or hiding a pending standalone cue cannot trigger fallback', async 
   assert.equal(sprite.requests.length, 1);
 });
 
+
+
+test('a completed cue is recognized even when every progress callback was delayed', async () => {
+  const { f, sprite, clips } = await startedCourt();
+  const clip = clips[0];
+  const played = f.audio.play('board');
+  clip.requests[1].allow();
+  // Simulate a busy main thread that handles pause/ended only after the
+  // native clock has advanced through the entire preloaded impact.
+  clip.currentTime = .552;
+  clip.ended = true;
+  clip.paused = true;
+  clip.dispatchEvent(new Event('pause'));
+  clip.dispatchEvent(new Event('ended'));
+  assert.equal(await played, true);
+  assert.ok(f.audio.status().court.board.lastAudible > 0);
+  assert.equal(sprite.requests.length, 1, 'never play an audible clip a second time via fallback');
+  f.audio.setSound(false);
+});

@@ -35,9 +35,13 @@ export function createCourtAudio({
     try { clip.audio.currentTime = clip.cue; } catch { /* cold start keeps its silent primer */ }
   }
 
-  function progress(clip) {
+  function progress(clip, finished = false) {
     const { audio, job } = clip;
-    if (!job || audio.paused || audio.seeking) return;
+    if (!job || audio.seeking || (audio.paused && !finished)) return;
+    // On a busy main thread a short cue can finish between two JS callbacks.
+    // A real ended playback past the lead-in is not a failed start. However,
+    // ending a silent primer is never proof of a requested audible impact.
+    if (finished && job.prime) return;
     const elapsed = audio.currentTime;
     if (!Number.isFinite(elapsed) || elapsed < (job.prime ? PRIME_TIME : AUDIBLE_TIME)) return;
     clip.primed = true;
@@ -72,12 +76,15 @@ export function createCourtAudio({
           audio.addEventListener(event, () => progress(clip));
         }
         audio.addEventListener('ended', () => {
-          progress(clip);
+          // A newer request may have already rewound this same element.
+          if (!audio.ended) return;
+          progress(clip, true);
           cancel(clip);
           cueRim(clip);
         });
         audio.addEventListener('pause', () => {
           if (!clip.job || !audio.paused) return;
+          if (audio.ended) { progress(clip, true); return; }
           const mayFallback = clip.state !== 'playing' && !clip.job.prime;
           cancel(clip, 'paused', mayFallback);
         });
@@ -133,7 +140,7 @@ export function createCourtAudio({
     const deadline = Date.now() + START_TIMEOUT;
     function tick() {
       if (clip.job !== job) return;
-      progress(clip);
+      progress(clip, audio.ended === true);
       if (clip.job !== job || clip.state === 'playing') return;
       if (Date.now() >= deadline) fail('failed');
       else job.timer = setTimeout(tick, 15);
