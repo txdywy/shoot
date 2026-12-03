@@ -58,9 +58,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   background: linear-gradient(180deg, rgba(5, 10, 24, 0.55), rgba(5, 10, 24, 0.88));
 }
 .screen.show { display: flex; animation: fadeIn 0.25s ease; }
-.screen.dim { background: rgba(3, 6, 16, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.screen.dim { background: rgba(3, 6, 16, 0.8); }
 .screen.scroll {
-  background: linear-gradient(180deg, rgba(5, 10, 24, 0.9), rgba(5, 10, 24, 0.97));
+  /* 不透明：这些页面打开时 3D 画面停画，省电省帧 */
+  background: linear-gradient(180deg, #0b1430, #050a18 60%, #03060f);
   justify-content: flex-start;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -279,14 +280,12 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   gap: 10px;
 }
 .hud-score, .hud-time {
-  background: rgba(5, 10, 24, 0.62);
+  background: rgba(5, 10, 24, 0.74);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 5px 12px 6px;
   min-width: 74px;
   text-align: center;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 .hud-time { margin-left: auto; min-width: 86px; }
 .hud .label { font-size: 10px; color: var(--muted); letter-spacing: 2px; }
@@ -374,7 +373,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter.show { opacity: 1; }
 .meter-zone { position: absolute; left: 0; right: 0; background: rgba(76, 255, 122, 0.45); }
 .meter-perfect { position: absolute; left: 0; right: 0; background: #b6ffcb; box-shadow: 0 0 10px #4cff7a; }
-.meter-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, #ffffff, #ffd23f); opacity: 0.9; }
+.meter-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform: scaleY(0); transform-origin: 50% 100%; will-change: transform; background: linear-gradient(0deg, #ffffff, #ffd23f); opacity: 0.9; }
 .meter-mark { position: absolute; left: -2px; right: -2px; height: 3px; background: #fff; box-shadow: 0 0 6px #fff; display: none; }
 .meter.good { border-color: var(--green); }
 .meter.perfect { border-color: #fff; box-shadow: 0 0 22px var(--green); }

@@ -5,7 +5,7 @@ import {
   makeRng, simulateRound, totalBalls,
 } from './contest.js';
 import {
-  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchVelocity,
+  meterValue, holdForValue, overTime, judgeRelease, releaseErrors, launchVelocity, G,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor,
 } from './shot.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
@@ -61,8 +61,12 @@ resize();
 
 // ---------- 屏幕切换 ----------
 const SCREENS = ['loading', 'home', 'rules', 'select', 'money', 'board', 'pause', 'roundEnd'];
+// 这几个页面是不透明的：打开时不用画 3D
+const OPAQUE = new Set(['loading', 'select', 'money', 'board']);
+let coverOpaque = true;
 function show(id) {
   SCREENS.forEach((s) => $(s).classList.toggle('show', s === id));
+  coverOpaque = OPAQUE.has(id);
 }
 function showHud(on) {
   $('hud').classList.toggle('show', on);
@@ -515,8 +519,62 @@ function newGame(kind, seconds) {
 function eyeFor(spot) {
   const p = spotPosition(spot);
   const len = Math.hypot(p.x, p.z) || 1;
-  // 站在点上稍微往后一点，让球架进画面
-  return new THREE.Vector3(p.x + (p.x / len) * 0.35, app.shooter.release - 0.38, p.z + (p.z / len) * 0.35);
+  // 站在点上稍微往后一点，让球架进画面。眼睛高度 = 出手高度 - 起跳高度 - 球在头顶上方的高度，
+  // 这样在起跳最高点出手时，球正好在这位球员的出手高度
+  const m = motionOf(app.shooter);
+  return new THREE.Vector3(p.x + (p.x / len) * 0.35, app.shooter.release - m.jump - SET_ABOVE_EYE, p.z + (p.z / len) * 0.35);
+}
+
+// ---------- 投篮动作（第一人称） ----------
+// 真实的跳投：接球 → 下蹲蓄力（球落到胸前）→ 蹬地起跳，球举到额头上方 → 在跳到最高点附近出手 → 落地。
+// 起跳时机按“理想出手时间正好是跳到最高点”来算，所以看着镜头升到顶再松手就是最准的节奏。
+const SET_ABOVE_EYE = 0.16;
+const DEFAULT_MOTION = { dip: 0.06, jump: 0.2, fade: 0 };
+function motionOf(s) {
+  return s.motion || DEFAULT_MOTION;
+}
+function motionPlan(s) {
+  const m = motionOf(s);
+  const target = holdForValue(s.target, s.fill);
+  const v0 = Math.sqrt(2 * G * m.jump);
+  const tUp = v0 / G;
+  const takeoff = Math.max(0.1, target - tUp);
+  return { ...m, target, v0, tUp, takeoff, air: 2 * tUp };
+}
+const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+// t：从按下开始的秒数；rel：出手时刻（还没出手为 null）。返回镜头的上下/后仰位移和手里球的位置进度
+function motionAt(plan, t, rel) {
+  let dy = 0;
+  let back = 0;
+  let lift = 0; // 0 = 胸前，1 = 举到头顶出手点
+  let dip = 0; // 0~1 下蹲程度
+  if (rel !== null && rel < plan.takeoff && t > rel) {
+    // 没起跳就出手：原地出手，然后站直
+    dip = Math.sin(Math.PI * (rel / plan.takeoff)) * Math.max(0, 1 - (t - rel) / 0.2);
+    dy = -plan.dip * dip;
+    return { dy, back, lift: 1, dip, done: t - rel > 0.25 };
+  }
+  if (t < plan.takeoff) {
+    const p = t / plan.takeoff;
+    dip = Math.sin(Math.PI * p);
+    dy = -plan.dip * dip;
+    lift = 0.25 * smooth(p);
+    return { dy, back, lift, dip, done: false };
+  }
+  const ta = t - plan.takeoff;
+  if (ta < plan.air) {
+    dy = plan.v0 * ta - 0.5 * G * ta * ta;
+    back = plan.fade * smooth(ta / plan.air);
+    lift = 0.25 + 0.75 * smooth(ta / (plan.tUp * 1.05));
+    return { dy, back, lift, dip: 0, done: false };
+  }
+  // 落地缓冲
+  const tl = ta - plan.air;
+  const land = Math.min(0.06, 0.03 + plan.jump * 0.1);
+  dy = -land * Math.sin(Math.PI * Math.min(1, tl / 0.22));
+  back = plan.fade * Math.max(0, 1 - tl / 0.5);
+  return { dy, back, lift: 1, dip: 0, done: tl > 0.5 };
 }
 
 function placeCamera(pos) {
@@ -690,9 +748,13 @@ function updateTime() {
   const g = app.game;
   if (!g || g.kind === 'practice') return;
   const t = g.round.timeLeft;
-  $('hudTime').textContent = t < 10 ? t.toFixed(1) : Math.ceil(t).toString();
+  const text = t < 10 ? t.toFixed(1) : Math.ceil(t).toString();
+  if (text === lastTimeText) return;
+  lastTimeText = text;
+  $('hudTime').textContent = text;
   $('hudTime').parentElement.classList.toggle('low', t <= 10 && t > 0);
 }
+let lastTimeText = '';
 
 function updateSpotLabel() {
   const g = app.game;
@@ -792,9 +854,18 @@ function layoutMeter(g) {
   const phi = toPct(targetSec + (zone / 2000) * band);
   Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
   Object.assign($('meterPerfect').style, { bottom: `${plo}%`, height: `${Math.max(1.2, phi - plo)}%` });
-  $('meterFill').style.height = '0%';
+  setMeterFill(0);
   $('meterMark').style.display = 'none';
   $('meter').className = 'meter show';
+}
+
+// 力度条用 transform 缩放，不改高度，避免每帧重排版
+let meterPct = -1;
+function setMeterFill(pct) {
+  const v = Math.round(pct * 10) / 10;
+  if (v === meterPct) return;
+  meterPct = v;
+  $('meterFill').style.transform = `scaleY(${v / 100})`;
 }
 
 function canShoot(g) {
@@ -810,6 +881,7 @@ function startHold() {
   if (!canShoot(g)) return;
   g.holding = true;
   g.holdStart = now();
+  g.motion = { start: g.holdStart, rel: null, plan: motionPlan(app.shooter) };
   layoutMeter(g);
   sfx.gather();
   if (!settings.hintSeen) {
@@ -822,6 +894,7 @@ function startHold() {
 function cancelHold(g) {
   if (!g || !g.holding) return;
   g.holding = false;
+  g.motion = null;
   $('meter').classList.remove('show');
 }
 
@@ -872,8 +945,10 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 // ---------- 出手 ----------
 const tmpV = new THREE.Vector3();
 
+const tmpQ = new THREE.Quaternion();
 function shoot(g, hold) {
   g.holding = false;
+  if (g.motion) g.motion.rel = hold;
   const s = app.shooter;
   const ctx = currentContext(g);
   const judge = judgeRelease(hold, s, ctx);
@@ -895,13 +970,14 @@ function shoot(g, hold) {
   }
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
+  slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
   g.flying.push({ slot, shot, phys: createBall(from, vel), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
 
   // 力度条反馈
   const m = $('meter');
   const pct = Math.min(100, (meterValue(hold, s.fill) / 1.12) * 100);
-  $('meterFill').style.height = `${pct}%`;
+  setMeterFill(pct);
   const mark = $('meterMark');
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
@@ -913,7 +989,6 @@ function shoot(g, hold) {
   feedback(GRADE_TEXT[judge.grade], cls);
   sfx.release(judge.grade === 'perfect');
   vibrate(judge.grade === 'perfect' ? 18 : 8);
-  g.kick = 1;
 
   // 下一个球
   if (g.kind === 'practice') {
@@ -1011,12 +1086,13 @@ function handleEvents(g, f) {
     f.evIdx += 1;
     if (e.type === 'rim') {
       sfx.rim(e.speed);
-      world.kickNet(0.15 + e.speed * 0.05, f.phys.v.x * 0.02, f.phys.v.z * 0.02);
+      world.hitRim(e.speed);
+      world.kickNet(0.4 + e.speed * 0.3, f.phys.v.x, f.phys.v.z);
     } else if (e.type === 'board') {
       sfx.board(e.speed);
+      world.hitBoard(e.speed);
     } else if (e.type === 'net') {
       sfx.swish();
-      world.kickNet(1.0, f.phys.v.x * 0.05, f.phys.v.z * 0.05);
     } else if (e.type === 'floor') {
       sfx.bounce(e.speed);
     }
@@ -1088,8 +1164,11 @@ function frame(t) {
   } else if (!g.paused) {
     stepGame(g, dt);
   }
+  // 被不透明页面挡住或暂停时不画，省电
+  if (coverOpaque || (g && g.paused)) return;
   world.update(dt);
   world.render();
+  world.quality.sample(dt);
 }
 
 // 手里的球在相机前 HAND_D 米处，按屏幕大小缩放，让它在手机竖屏和电脑横屏上看起来都差不多大
@@ -1102,6 +1181,7 @@ function handPose() {
   return { hh, hw, scale };
 }
 
+const camTmp = new THREE.Vector3();
 function stepGame(g, dt) {
   const s = app.shooter;
   // 计时
@@ -1125,45 +1205,59 @@ function stepGame(g, dt) {
     }
   }
 
-  // 镜头移动
+  // 镜头移动（换架时小跑过去，镜头随步子轻轻起伏）
+  let stepBob = 0;
   if (g.camT < 1 && g.camTo) {
     g.camT = Math.min(1, g.camT + dt / MOVE_SEC);
     const e = g.camT < 0.5 ? 2 * g.camT * g.camT : 1 - (-2 * g.camT + 2) ** 2 / 2;
-    g.camPos = g.camFrom.clone().lerp(g.camTo, e);
+    if (!g.camPos) g.camPos = new THREE.Vector3();
+    g.camPos.copy(g.camFrom).lerp(g.camTo, e);
+    stepBob = -0.035 * Math.abs(Math.sin(g.camT * Math.PI * 4)) * Math.sin(g.camT * Math.PI);
   }
-  const base = g.camPos || camera.position.clone();
+  if (!g.camPos) g.camPos = camera.position.clone();
 
-  // 手里的球和投篮动作
+  // 投篮动作：镜头跟着下蹲、起跳、后仰、落地
   const hb = world.handBall;
-  let bob = 0;
   const hp = handPose();
+  let mo = null;
+  if (g.motion) {
+    mo = motionAt(g.motion.plan, now() - g.motion.start, g.motion.rel);
+    if (mo.done && !g.holding) g.motion = null;
+  }
   if (g.holding) {
     const hold = now() - g.holdStart;
     const v = meterValue(hold, s.fill);
-    const pct = Math.min(100, (v / 1.12) * 100);
-    $('meterFill').style.height = `${pct}%`;
-    // 下蹲 → 起跳
-    const k = Math.min(1, v);
-    bob = -0.09 * Math.sin(Math.min(1, k * 1.4) * Math.PI) + 0.06 * Math.max(0, k - 0.6);
+    setMeterFill(Math.min(100, (v / 1.12) * 100));
+    // 球从胸前（右下）沿着身体中线举到额头上方
+    const L = mo ? mo.lift : 0;
+    const D = mo ? mo.dip : 0;
     hb.visible = true;
-    hb.position.set(hp.hw * (0.42 - 0.36 * k), hp.hh * (-0.62 + 1.0 * k * k), -HAND_D);
-    hb.rotation.x = -k * 0.8;
+    hb.position.set(hp.hw * (0.42 - 0.34 * smooth(L)), hp.hh * (-0.62 - 0.12 * D + 1.04 * L * L), -HAND_D - 0.05 * L);
+    hb.rotation.x = -L * 0.9;
     if (hold >= overTime(s.fill)) shoot(g, hold);
   } else if (canShoot(g) || (g.started && !g.over && now() >= g.readyAt - 0.25 && g.camT >= 1)) {
     // 拿球：从右下方抬进画面
     const ready = Math.min(1, Math.max(0, 1 - (g.readyAt - now()) / 0.25));
     if (g.kind === 'practice' || g.round.currentBall) {
+      if (!hb.visible) hb.rotation.set(Math.random() * 6, Math.random() * 6, 0);
       hb.visible = true;
       hb.position.set(hp.hw * (0.42 + (1 - ready) * 0.6), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(now() * 3) * 0.003, -HAND_D);
-      hb.rotation.x = 0;
     }
   } else {
     hb.visible = false;
   }
-  g.kick = Math.max(0, (g.kick || 0) - dt * 4);
-  const pos = base.clone();
-  pos.y += bob + g.kick * 0.03;
-  placeCamera(pos);
+  camTmp.copy(g.camPos);
+  camTmp.y += stepBob;
+  if (mo) {
+    camTmp.y += mo.dy;
+    if (mo.back) {
+      // 后仰：沿着离开篮筐的方向退
+      const len = Math.hypot(camTmp.x, camTmp.z) || 1;
+      camTmp.x += (camTmp.x / len) * mo.back;
+      camTmp.z += (camTmp.z / len) * mo.back;
+    }
+  }
+  placeCamera(camTmp);
 
   // 飞行的球：固定步长物理
   for (let i = g.flying.length - 1; i >= 0; i -= 1) {
@@ -1174,7 +1268,7 @@ function stepGame(g, dt) {
       f.acc -= STEP;
     }
     handleEvents(g, f);
-    world.placeFlying(f.slot, f.phys.p, f.phys.v, dt);
+    world.placeFlying(f.slot, f.phys.p, f.phys.w, dt);
     if (f.slot.mesh.scale.x < 1) f.slot.mesh.scale.setScalar(Math.min(1, f.slot.mesh.scale.x + dt * 3.5));
     if (!f.decided && isDecided(f.phys)) {
       f.decided = true;
@@ -1205,10 +1299,14 @@ function stepGame(g, dt) {
 
 // ---------- 启动 ----------
 refreshHome();
-requestAnimationFrame((t) => {
-  lastFrame = t;
-  frame(t);
-  setTimeout(() => show('home'), 250);
+requestAnimationFrame(() => {
+  // 加载页还在时把着色器和贴图都准备好，第一次投篮不卡
+  world.warmup();
+  requestAnimationFrame((t) => {
+    lastFrame = t;
+    frame(t);
+    setTimeout(() => show('home'), 250);
+  });
 });
 
 // 给自动化测试用

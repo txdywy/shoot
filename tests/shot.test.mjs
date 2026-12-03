@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   stationPosition, deepPosition, spotPosition, releasePoint, launchVelocity, simulateShot,
   judgeRelease, releaseErrors, holdForValue, meterValue, zoneFor, THREE_R, RIM_R, BALL_R,
+  createBall, stepBall, backspinFor, STEP, RIM_H,
 } from '../public/js/shot.js';
 import { buildSpots, makeRng } from '../public/js/contest.js';
 import { SHOOTERS, ratings, getShooter } from '../public/js/shooters.js';
@@ -134,4 +135,50 @@ test('球员数据完整', () => {
     Object.values(r).forEach((v) => assert.ok(v >= 10 && v <= 99));
   });
   assert.ok(RIM_R > BALL_R * 1.8);
+});
+
+test('飞行接近真实：出手速度 8~11 m/s，到篮筐约 1.1~1.6 秒，最高点 4.3~5.8 米', () => {
+  SHOOTERS.forEach((s) => {
+    buildSpots(2).forEach((spot) => {
+      const from = releasePoint(spotPosition(spot), s);
+      const v = launchVelocity(from, s.arc);
+      const speed = Math.hypot(v.x, v.y, v.z);
+      assert.ok(speed > 8 && speed < 11.2, `${s.id} v0 ${speed.toFixed(2)}`);
+      const b = createBall(from, v);
+      let apex = 0;
+      let tRim = 0;
+      for (let i = 0; i < 2000 && !tRim; i += 1) {
+        const y0 = b.p.y;
+        stepBall(b);
+        apex = Math.max(apex, b.p.y);
+        if (b.v.y < 0 && y0 >= RIM_H && b.p.y < RIM_H) tRim = i * STEP;
+      }
+      assert.ok(tRim > 1.1 && tRim < 1.65, `${s.id} t ${tRim.toFixed(2)}`);
+      assert.ok(apex > 4.3 && apex < 5.8, `${s.id} apex ${apex.toFixed(2)}`);
+    });
+  });
+});
+
+test('出手带后旋，后旋产生向上的升力；碰框会改变旋转', () => {
+  const v = { x: 0, y: 7, z: -6 };
+  const w = backspinFor(v);
+  // 向 -z 飞，后旋轴应为 +x（顶部往后转）
+  assert.ok(w.x > 10 && Math.abs(w.y) < 1e-9 && Math.abs(w.z) < 1e-9);
+  const spin = createBall({ x: 0, y: 2.5, z: 7 }, v);
+  const flat = createBall({ x: 0, y: 2.5, z: 7 }, v, { x: 0, y: 0, z: 0 });
+  for (let i = 0; i < 240; i += 1) {
+    stepBall(spin);
+    stepBall(flat);
+  }
+  assert.ok(spin.p.y > flat.p.y + 0.01, 'backspin should lift the ball');
+
+  const s = getShooter('allen');
+  const spot = buildSpots(2)[2];
+  const from = releasePoint(spotPosition(spot), s);
+  const b = createBall(from, launchVelocity(from, s.arc, { power: -0.012, side: 0 }));
+  const w0 = { ...b.w };
+  for (let i = 0; i < 2000 && !b.events.some((e) => e.type === 'rim'); i += 1) stepBall(b);
+  assert.ok(b.events.some((e) => e.type === 'rim'), 'short shot should hit the rim');
+  const dw = Math.hypot(b.w.x - w0.x, b.w.y - w0.y, b.w.z - w0.z);
+  assert.ok(dw > 1, `rim contact should change spin (dw=${dw.toFixed(2)})`);
 });

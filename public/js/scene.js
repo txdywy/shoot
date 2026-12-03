@@ -282,16 +282,77 @@ function bannerTexture() {
   });
 }
 
+// ---------- 画质：按实际帧率自动调整渲染分辨率 ----------
+// 手机屏幕像素多，3 倍屏按原生分辨率渲染会把 GPU 压满。先按设备给一个起点，
+// 再每隔一小段时间看平均帧时间：掉帧就降一档，持续流畅就慢慢升回去（但不超过曾经掉帧的那一档）。
+// 地址里加 ?dpr=1.5 可以固定分辨率，方便对比。
+function createQuality(renderer) {
+  const dpr = window.devicePixelRatio || 1;
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  let forced = NaN;
+  try {
+    forced = parseFloat(new URLSearchParams(window.location.search).get('dpr'));
+  } catch (e) {
+    /* ignore */
+  }
+  const cap = forced > 0 ? forced : Math.min(dpr, coarse ? 2 : 2);
+  const min = Math.min(cap, 0.85);
+  let level = forced > 0 ? forced : Math.min(cap, coarse ? 1.5 : cap);
+  let ceiling = cap;
+  let acc = 0;
+  let n = 0;
+  let good = 0;
+  let onChange = () => {};
+  renderer.setPixelRatio(level);
+  return {
+    get level() {
+      return level;
+    },
+    onChange(fn) {
+      onChange = fn;
+    },
+    sample(dt) {
+      if (forced > 0 || dt <= 0 || dt > 0.25) return;
+      acc += dt;
+      n += 1;
+      if (acc < 1.2) return;
+      const avg = acc / n;
+      acc = 0;
+      n = 0;
+      if (avg > 1 / 48 && level > min) {
+        ceiling = Math.max(min, level - 0.01);
+        level = Math.max(min, Math.round((level - 0.25) * 100) / 100);
+        good = 0;
+        renderer.setPixelRatio(level);
+        onChange();
+      } else if (avg < 1 / 56) {
+        good += 1;
+        if (good >= 5 && level + 0.25 <= ceiling) {
+          level += 0.25;
+          good = 0;
+          renderer.setPixelRatio(level);
+          onChange();
+        }
+      } else {
+        good = 0;
+      }
+    },
+  };
+}
+
 // ---------- 篮网 ----------
-const NET_STRANDS = 14;
-const NET_LEVELS = 6;
-const NET_DEPTH = 0.44;
+// 用 Verlet 质点 + 距离约束做的软网：顶圈挂在篮筐上，菱形网眼连着下一圈。
+// 球穿过时把网眼往外顶，进球后网会被带下去再弹回来；碰框时整张网会晃。
+const NET_STRANDS = 16;
+const NET_LEVELS = 7;
+const NET_DEPTH = 0.45;
+const NET_BOTTOM_R = 0.135;
 
 function buildNet() {
   const base = [];
   for (let l = 0; l < NET_LEVELS; l += 1) {
     const f = l / (NET_LEVELS - 1);
-    const r = RIM_R + 0.005 - f * (RIM_R - 0.13);
+    const r = RIM_R + 0.004 - f * (RIM_R + 0.004 - NET_BOTTOM_R) * (0.55 + 0.45 * f);
     const y = RIM_H - f * NET_DEPTH;
     for (let i = 0; i < NET_STRANDS; i += 1) {
       const a = ((i + (l % 2) * 0.5) / NET_STRANDS) * Math.PI * 2;
@@ -299,53 +360,133 @@ function buildNet() {
     }
   }
   const idx = [];
+  const links = [];
+  const dist = (a, b) => Math.hypot(base[a * 3] - base[b * 3], base[a * 3 + 1] - base[b * 3 + 1], base[a * 3 + 2] - base[b * 3 + 2]);
   for (let l = 0; l < NET_LEVELS - 1; l += 1) {
     for (let i = 0; i < NET_STRANDS; i += 1) {
       const a = l * NET_STRANDS + i;
       const b1 = (l + 1) * NET_STRANDS + i;
       const b2 = (l + 1) * NET_STRANDS + ((i + (l % 2 ? 1 : -1) + NET_STRANDS) % NET_STRANDS);
       idx.push(a, b1, a, b2);
+      links.push(a, b1, dist(a, b1), 1, a, b2, dist(a, b2), 1);
+    }
+  }
+  // 每一圈相邻节点之间的弱约束：真网没有横线，但网眼会把形状撑住
+  for (let l = 1; l < NET_LEVELS; l += 1) {
+    for (let i = 0; i < NET_STRANDS; i += 1) {
+      const a = l * NET_STRANDS + i;
+      const b = l * NET_STRANDS + ((i + 1) % NET_STRANDS);
+      links.push(a, b, dist(a, b), 0.35);
     }
   }
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(base);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setIndex(idx);
-  const net = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 }));
-  net.userData = { base: new Float32Array(base), pull: 0, pullV: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0 };
+  const net = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+  net.frustumCulled = false;
+  net.userData = { base: new Float32Array(base), prev: new Float32Array(base), links: new Float32Array(links), awake: 0 };
   return net;
 }
 
-function updateNet(net, dt) {
+const NET_TOP = NET_STRANDS; // 顶圈节点个数
+function updateNet(net, dt, balls, rimDy) {
   const u = net.userData;
-  // 弹簧阻尼
-  const k = 90;
-  const c = 9;
-  u.pullV += (-k * u.pull - c * u.pullV) * dt;
-  u.pull += u.pullV * dt;
-  u.swayVX += (-60 * u.swayX - 6 * u.swayVX) * dt;
-  u.swayX += u.swayVX * dt;
-  u.swayVZ += (-60 * u.swayZ - 6 * u.swayVZ) * dt;
-  u.swayZ += u.swayVZ * dt;
+  if (u.awake <= 0 && balls.length === 0 && rimDy === 0) return;
+  u.awake -= dt;
   const pos = net.geometry.attributes.position.array;
-  const b = u.base;
-  for (let l = 0; l < NET_LEVELS; l += 1) {
-    const f = l / (NET_LEVELS - 1);
-    for (let i = 0; i < NET_STRANDS; i += 1) {
-      const j = (l * NET_STRANDS + i) * 3;
-      const squeeze = 1 - Math.max(0, u.pull) * f * 0.5;
-      pos[j] = b[j] * squeeze + u.swayX * f;
-      pos[j + 1] = b[j + 1] - u.pull * f * 0.32;
-      pos[j + 2] = b[j + 2] * squeeze + u.swayZ * f;
+  const { base, prev, links } = u;
+  const subs = 2;
+  const h = Math.min(dt, 1 / 30) / subs;
+  const grav = 7 * h * h;
+  const hit = BALL_R + 0.012;
+  for (let s = 0; s < subs; s += 1) {
+    // 积分（带阻尼），顶圈固定在篮筐上
+    for (let k = 0; k < pos.length; k += 3) {
+      if (k < NET_TOP * 3) {
+        pos[k] = base[k];
+        pos[k + 1] = base[k + 1] + rimDy;
+        pos[k + 2] = base[k + 2];
+        prev[k] = pos[k];
+        prev[k + 1] = pos[k + 1];
+        prev[k + 2] = pos[k + 2];
+        continue;
+      }
+      for (let c = 0; c < 3; c += 1) {
+        const p = pos[k + c];
+        const v = (p - prev[k + c]) * 0.965;
+        prev[k + c] = p;
+        // 网有“记忆”，会慢慢回到原来的形状
+        pos[k + c] = p + v + (base[k + c] - p) * 0.012 - (c === 1 ? grav : 0);
+      }
+    }
+    // 距离约束
+    for (let it = 0; it < 4; it += 1) {
+      for (let q = 0; q < links.length; q += 4) {
+        const a = links[q] * 3;
+        const b = links[q + 1] * 3;
+        const dx = pos[b] - pos[a];
+        const dy = pos[b + 1] - pos[a + 1];
+        const dz = pos[b + 2] - pos[a + 2];
+        const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        // 绳子只能拉不能推：比原长短时不管（横向弱约束两边都管）
+        const diff = (len - links[q + 2]) / len;
+        if (diff < 0 && links[q + 3] === 1) continue;
+        const k = diff * 0.5 * links[q + 3];
+        const aPinned = a < NET_TOP * 3;
+        const wa = aPinned ? 0 : 1;
+        const wb = aPinned ? 2 : 1;
+        pos[a] += dx * k * wa;
+        pos[a + 1] += dy * k * wa;
+        pos[a + 2] += dz * k * wa;
+        pos[b] -= dx * k * wb;
+        pos[b + 1] -= dy * k * wb;
+        pos[b + 2] -= dz * k * wb;
+      }
+      // 球把网眼往外顶
+      for (let bi = 0; bi < balls.length; bi += 1) {
+        const c = balls[bi];
+        if (c.y > RIM_H + 0.2 || c.y < RIM_H - NET_DEPTH - 0.2 || Math.abs(c.x) > 0.5 || Math.abs(c.z) > 0.5) continue;
+        for (let k = NET_TOP * 3; k < pos.length; k += 3) {
+          const dx = pos[k] - c.x;
+          const dy = pos[k + 1] - c.y;
+          const dz = pos[k + 2] - c.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < hit * hit && d2 > 1e-8) {
+            const d = Math.sqrt(d2);
+            const m = (hit - d) / d;
+            pos[k] += dx * m;
+            pos[k + 1] += dy * m;
+            pos[k + 2] += dz * m;
+          }
+        }
+      }
     }
   }
+  if (balls.length) u.awake = 2.5;
   net.geometry.attributes.position.needsUpdate = true;
+}
+
+// 共用的几何体和材质（只建一次，避免每轮重建，也方便开场预编译着色器）
+const SHARED = {};
+function shared() {
+  if (SHARED.ready) return SHARED;
+  SHARED.ready = true;
+  SHARED.rackMat = new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.3, metalness: 0.85 });
+  SHARED.rackDark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.6, metalness: 0.4 });
+  SHARED.tagMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+  SHARED.standMat = new THREE.MeshStandardMaterial({ color: 0x3ad61e, roughness: 0.4, emissive: 0x0d3a06 });
+  SHARED.railGeo = new THREE.BoxGeometry(0.03, 0.03, 1.45);
+  SHARED.legGeo = new THREE.BoxGeometry(0.035, 0.8, 0.035);
+  SHARED.tagGeo = new THREE.BoxGeometry(0.3, 0.12, 0.02);
+  SHARED.standGeo = new THREE.CylinderGeometry(0.16, 0.22, 0.9, 20);
+  return SHARED;
 }
 
 // ---------- 世界 ----------
 export function createWorld(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+  const quality = createQuality(renderer);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -357,14 +498,14 @@ export function createWorld(canvas) {
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   scene.add(camera);
 
-  // 灯光
-  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a321c, 1.6));
+  // 灯光：只用半球光和两盏平行光。点光源要逐像素算衰减，在手机上很贵。
+  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a321c, 1.7));
   const key = new THREE.DirectionalLight(0xffffff, 1.8);
   key.position.set(3, 14, 9);
   scene.add(key);
-  const rimLight = new THREE.PointLight(0xfff2d8, 18, 12, 1.4);
-  rimLight.position.set(0, 7, 2.5);
-  scene.add(rimLight);
+  const fill = new THREE.DirectionalLight(0xfff2d8, 1.1);
+  fill.position.set(-2, 9, 6);
+  scene.add(fill);
 
   // 地板
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -372,7 +513,8 @@ export function createWorld(canvas) {
   const D = COURT.maxZ - COURT.minZ;
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ map: floorTexture(maxAniso), roughness: 0.42, metalness: 0.0 }),
+    // Phong 比 PBR 便宜很多，地板占了半个屏幕，这里最影响帧率
+    new THREE.MeshPhongMaterial({ map: floorTexture(Math.min(8, maxAniso)), shininess: 38, specular: 0x3a3226 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set((COURT.minX + COURT.maxX) / 2, 0, (COURT.minZ + COURT.maxZ) / 2);
@@ -439,16 +581,18 @@ export function createWorld(canvas) {
   const boardH = BOARD.top - BOARD.bottom;
   const glass = new THREE.Mesh(
     new THREE.BoxGeometry(BOARD.halfW * 2, boardH, 0.035),
-    new THREE.MeshPhysicalMaterial({ color: 0xdfefff, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xbfd8f0, transparent: true, opacity: 0.16, depthWrite: false }),
   );
   glass.position.set(0, (BOARD.top + BOARD.bottom) / 2, BOARD_Z - 0.018);
-  hoop.add(glass);
+  const boardGroup = new THREE.Group();
+  hoop.add(boardGroup);
+  boardGroup.add(glass);
   const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const edge = 0.05;
   const addBar = (w, h, x, y, mat = white) => {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), mat);
     bar.position.set(x, y, BOARD_Z - 0.01);
-    hoop.add(bar);
+    boardGroup.add(bar);
   };
   const midY = (BOARD.top + BOARD.bottom) / 2;
   addBar(BOARD.halfW * 2, edge, 0, BOARD.top - edge / 2);
@@ -466,17 +610,19 @@ export function createWorld(canvas) {
   // 篮板下沿护垫
   const bpad = new THREE.Mesh(new THREE.BoxGeometry(BOARD.halfW * 2 + 0.06, 0.08, 0.08), pad);
   bpad.position.set(0, BOARD.bottom - 0.02, BOARD_Z - 0.02);
-  hoop.add(bpad);
+  boardGroup.add(bpad);
 
   // 篮筐
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xff4f12, roughness: 0.35, metalness: 0.5, emissive: 0x330800 });
   const rim = new THREE.Mesh(new THREE.TorusGeometry(RIM_R + RIM_TUBE, RIM_TUBE * 1.4, 10, 48), rimMat);
   rim.rotation.x = Math.PI / 2;
   rim.position.set(0, RIM_H, 0);
-  hoop.add(rim);
+  const rimGroup = new THREE.Group();
+  hoop.add(rimGroup);
+  rimGroup.add(rim);
   const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.16), rimMat);
   bracket.position.set(0, RIM_H - 0.02, BOARD_Z + 0.07);
-  hoop.add(bracket);
+  rimGroup.add(bracket);
   const net = buildNet();
   hoop.add(net);
   scene.add(hoop);
@@ -522,8 +668,7 @@ export function createWorld(canvas) {
   const racksGroup = new THREE.Group();
   scene.add(racksGroup);
   let rackBalls = []; // [spotIndex][ballIndex] => mesh
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.3, metalness: 0.85 });
-  const rackDark = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.6, metalness: 0.4 });
+  const S = shared();
 
   function frameFor(spot) {
     const p = spotPosition(spot);
@@ -546,7 +691,7 @@ export function createWorld(canvas) {
         g.position.set(cx, 0, cz);
         g.rotation.y = Math.atan2(f.x, f.z);
         // 斜放的球架：靠近球员的一端低
-        const railL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1.45), rackMat);
+        const railL = new THREE.Mesh(S.railGeo, S.rackMat);
         railL.position.set(-0.1, 0.78, 0.15);
         railL.rotation.x = 0.09;
         const railR = railL.clone();
@@ -554,16 +699,13 @@ export function createWorld(canvas) {
         g.add(railL, railR);
         [-0.48, 0.78].forEach((z) => {
           [-0.12, 0.12].forEach((x) => {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.8, 0.035), rackDark);
+            const leg = new THREE.Mesh(S.legGeo, S.rackDark);
             leg.position.set(x, 0.4, z);
             g.add(leg);
           });
         });
         if (spot.moneyRack) {
-          const tag = new THREE.Mesh(
-            new THREE.BoxGeometry(0.3, 0.12, 0.02),
-            new THREE.MeshBasicMaterial({ color: 0xffd23f }),
-          );
+          const tag = new THREE.Mesh(S.tagGeo, S.tagMat);
           tag.position.set(0, 0.62, -0.5);
           g.add(tag);
         }
@@ -581,10 +723,7 @@ export function createWorld(canvas) {
         const cx = p.x + r.x * 0.55;
         const cz = p.z + r.z * 0.55;
         g.position.set(cx, 0, cz);
-        const stand = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.16, 0.22, 0.9, 20),
-          new THREE.MeshStandardMaterial({ color: 0x3ad61e, roughness: 0.4, emissive: 0x0d3a06 }),
-        );
+        const stand = new THREE.Mesh(S.standGeo, S.standMat);
         stand.position.y = 0.45;
         g.add(stand);
         const m = makeBall('deep');
@@ -623,13 +762,16 @@ export function createWorld(canvas) {
     return slot;
   }
 
-  function placeFlying(slot, p, v, dt, spin = 1) {
+  const spinAxis = new THREE.Vector3();
+  function placeFlying(slot, p, w, dt) {
     slot.mesh.position.set(p.x, p.y, p.z);
-    // 后旋：绕着与速度垂直的水平轴转
-    const h = Math.hypot(v.x, v.z);
-    if (h > 0.05) {
-      const axis = new THREE.Vector3(v.z / h, 0, -v.x / h);
-      slot.mesh.rotateOnWorldAxis(axis, -13 * dt * spin);
+    // 按物理里的角速度转：出手时是后旋，碰框、打板后会变
+    if (w) {
+      const om = Math.hypot(w.x, w.y, w.z);
+      if (om > 1e-3) {
+        spinAxis.set(w.x / om, w.y / om, w.z / om);
+        slot.mesh.rotateOnWorldAxis(spinAxis, om * dt);
+      }
     }
     slot.shadow.position.set(p.x, 0.005, p.z);
     const s = Math.max(0.35, 1.4 - p.y * 0.25);
@@ -643,11 +785,27 @@ export function createWorld(canvas) {
     slot.shadow.visible = false;
   }
 
+  // 碰框：篮筐上下颤一下，网跟着晃
+  const shake = { rim: 0, rimT: 0, board: 0, boardT: 0 };
   function kickNet(strength, dirX = 0, dirZ = 0) {
     const u = net.userData;
-    u.pullV += strength * 6;
-    u.swayVX += dirX * strength;
-    u.swayVZ += dirZ * strength;
+    const pos = net.geometry.attributes.position.array;
+    for (let k = NET_STRANDS * 3; k < pos.length; k += 3) {
+      const f = k / pos.length;
+      u.prev[k] -= dirX * strength * 0.004 * f;
+      u.prev[k + 2] -= dirZ * strength * 0.004 * f;
+      u.prev[k + 1] += strength * 0.002 * f;
+    }
+    u.awake = 2.5;
+  }
+  function hitRim(speed) {
+    shake.rim = Math.max(shake.rim * Math.exp(-shake.rimT * 7), Math.min(0.014, 0.0028 * speed));
+    shake.rimT = 0;
+    net.userData.awake = 2.5;
+  }
+  function hitBoard(speed) {
+    shake.board = Math.max(shake.board, Math.min(0.012, 0.0022 * speed));
+    shake.boardT = 0;
   }
 
   // 闪光灯
@@ -663,6 +821,7 @@ export function createWorld(canvas) {
   for (let i = 0; i < 12; i += 1) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, transparent: true, depthWrite: false, opacity: 0 }));
     sp.scale.set(0.6, 0.6, 0.6);
+    sp.visible = false;
     scene.add(sp);
     flashes.push({ sp, life: 0 });
   }
@@ -670,34 +829,93 @@ export function createWorld(canvas) {
   function burstFlashes(n = 8) {
     flashBoost = Math.max(flashBoost, n);
   }
-  function randomStandPoint() {
+  function randomStandPoint(v) {
     if (Math.random() < 0.55) {
       const row = Math.floor(Math.random() * 14);
-      return new THREE.Vector3(-12 + Math.random() * 24, 1.2 + row * 0.55, -6.2 - row * 0.85);
+      return v.set(-12 + Math.random() * 24, 1.2 + row * 0.55, -6.2 - row * 0.85);
     }
     const side = Math.random() < 0.5 ? -1 : 1;
     const row = Math.floor(Math.random() * 12);
-    return new THREE.Vector3(side * (11.2 + row * 0.85), 1.2 + row * 0.55, -4 + Math.random() * 18);
+    return v.set(side * (11.2 + row * 0.85), 1.2 + row * 0.55, -4 + Math.random() * 18);
   }
 
+  const netBalls = [];
   function update(dt) {
-    updateNet(net, Math.min(dt, 1 / 30));
+    // 篮筐和篮板的颤动（约 9 Hz、迅速衰减）
+    let rimDy = 0;
+    if (shake.rim > 0) {
+      shake.rimT += dt;
+      const a = shake.rim * Math.exp(-shake.rimT * 7);
+      rimDy = a * Math.sin(shake.rimT * Math.PI * 2 * 9);
+      if (a < 0.0002) {
+        shake.rim = 0;
+        rimDy = 0;
+      }
+    }
+    rimGroup.position.y = rimDy;
+    if (shake.board > 0) {
+      shake.boardT += dt;
+      const a = shake.board * Math.exp(-shake.boardT * 9);
+      boardGroup.position.z = a * Math.sin(shake.boardT * Math.PI * 2 * 14);
+      if (a < 0.0002) {
+        shake.board = 0;
+        boardGroup.position.z = 0;
+      }
+    }
+    netBalls.length = 0;
+    for (let i = 0; i < flying.length; i += 1) if (flying[i].active) netBalls.push(flying[i].mesh.position);
+    updateNet(net, dt, netBalls, rimDy);
+
     const rate = 0.6 + flashBoost * 3;
     flashBoost = Math.max(0, flashBoost - dt * 6);
-    flashes.forEach((f) => {
+    for (let i = 0; i < flashes.length; i += 1) {
+      const f = flashes[i];
       if (f.life > 0) {
         f.life -= dt;
         f.sp.material.opacity = Math.max(0, f.life / 0.12);
+        if (f.life <= 0) f.sp.visible = false;
       } else if (Math.random() < rate * dt * 0.25) {
-        f.sp.position.copy(randomStandPoint());
+        randomStandPoint(f.sp.position);
         f.life = 0.12;
-      } else {
-        f.sp.material.opacity = 0;
+        f.sp.visible = true;
+        f.sp.material.opacity = 1;
       }
-    });
+    }
   }
 
+  // 开场把所有材质的着色器先编译好、贴图先传到显卡，避免第一次出现时卡一下
+  function warmup() {
+    const tmp = new THREE.Group();
+    Object.values(ballMats).forEach((m, i) => {
+      const b = new THREE.Mesh(ballGeo, m);
+      b.position.set(i * 0.3, 1, 2);
+      tmp.add(b);
+    });
+    [[S.railGeo, S.rackMat], [S.legGeo, S.rackDark], [S.tagGeo, S.tagMat], [S.standGeo, S.standMat]].forEach(([g, m]) => tmp.add(new THREE.Mesh(g, m)));
+    scene.add(tmp);
+    const restore = [];
+    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), handBall].forEach((o) => {
+      restore.push([o, o.visible]);
+      o.visible = true;
+    });
+    try {
+      Object.values(textures).forEach((t) => renderer.initTexture(t));
+      renderer.compile(scene, camera);
+    } catch (e) {
+      /* ignore */
+    }
+    restore.forEach(([o, v]) => {
+      o.visible = v;
+    });
+    scene.remove(tmp);
+  }
+
+  let lastW = 1;
+  let lastH = 1;
+  quality.onChange(() => renderer.setSize(lastW, lastH, false));
   function resize(w, h) {
+    lastW = w;
+    lastH = h;
     renderer.setSize(w, h, false);
     const aspect = w / h;
     camera.aspect = aspect;
@@ -716,7 +934,7 @@ export function createWorld(canvas) {
   return {
     THREE, renderer, scene, camera, handBall,
     setRacks, takeRackBall, resetRackBalls, setHandBall,
-    launch, placeFlying, release, kickNet, burstFlashes,
-    update, resize, render, frameFor,
+    launch, placeFlying, release, kickNet, hitRim, hitBoard, burstFlashes,
+    update, resize, render, frameFor, warmup, quality,
   };
 }

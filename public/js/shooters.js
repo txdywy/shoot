@@ -8,6 +8,7 @@
 // release   出手高度（米）
 // hotSpot   最顺手的投篮点（0=右侧底角 … 4=左侧底角）
 // ai        电脑模拟时每球的基础命中率
+// motion    投篮动作：dip 下蹲深度、jump 起跳高度、fade 后仰距离（米），决定第一人称镜头怎么动
 // trait     个人特性，会在比赛中改变判定窗口
 
 export const STATION_NAMES = ['右侧底角', '右侧 45°', '弧顶', '左侧 45°', '左侧底角'];
@@ -24,6 +25,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 2015、2021',
     fill: 0.56, target: 0.80, zoneMs: 128, noise: 0.55, arc: 49, release: 2.42,
     hotSpot: 2, ai: 0.64,
+    motion: { dip: 0.06, jump: 0.16, fade: 0 },
     trait: { type: 'heat', name: '越投越热', desc: '连中 3 球后进入火热状态，判定窗口 +25%' },
   },
   {
@@ -37,6 +39,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 2016',
     fill: 0.52, target: 0.84, zoneMs: 118, noise: 0.6, arc: 46, release: 2.48,
     hotSpot: 1, ai: 0.61,
+    motion: { dip: 0.03, jump: 0.14, fade: 0 },
     trait: { type: 'streak', name: '手感爆棚', desc: '连中 4 球后判定窗口 +35%，断了就清零' },
   },
   {
@@ -50,6 +53,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 2001',
     fill: 0.62, target: 0.86, zoneMs: 122, noise: 0.35, arc: 47, release: 2.46,
     hotSpot: 0, ai: 0.62,
+    motion: { dip: 0.07, jump: 0.26, fade: 0 },
     trait: { type: 'pure', name: '完美姿势', desc: '随机偏差最小，完美出手判定更宽' },
   },
   {
@@ -63,6 +67,7 @@ export const SHOOTERS = [
     honors: '著名关键先生',
     fill: 0.58, target: 0.82, zoneMs: 112, noise: 0.6, arc: 48, release: 2.4,
     hotSpot: 4, ai: 0.58,
+    motion: { dip: 0.05, jump: 0.18, fade: 0.08 },
     trait: { type: 'clutch', name: '关键先生', desc: '最后 15 秒判定窗口 +30%' },
   },
   {
@@ -76,6 +81,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 1986、1987、1988',
     fill: 0.7, target: 0.88, zoneMs: 114, noise: 0.5, arc: 46, release: 2.55,
     hotSpot: 3, ai: 0.6,
+    motion: { dip: 0.08, jump: 0.08, fade: 0 },
     trait: { type: 'money', name: '花球大师', desc: '花球判定窗口 +30%' },
   },
   {
@@ -89,6 +95,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 2006',
     fill: 0.76, target: 0.9, zoneMs: 110, noise: 0.5, arc: 45, release: 2.95,
     hotSpot: 2, ai: 0.58,
+    motion: { dip: 0.05, jump: 0.16, fade: 0.32 },
     trait: { type: 'deep', name: '高点出手', desc: '超远球判定窗口不缩小，还 +15%' },
   },
   {
@@ -102,6 +109,7 @@ export const SHOOTERS = [
     honors: '三分大赛冠军 2023、2024、2026',
     fill: 0.6, target: 0.84, zoneMs: 112, noise: 0.6, arc: 46, release: 2.4,
     hotSpot: 2, ai: 0.6,
+    motion: { dip: 0.06, jump: 0.18, fade: 0.04 },
     trait: { type: 'logo', name: 'Dame Time', desc: '超远球判定窗口 +35%' },
   },
   {
@@ -115,6 +123,7 @@ export const SHOOTERS = [
     honors: '6 次总冠军',
     fill: 0.64, target: 0.86, zoneMs: 92, noise: 0.85, arc: 45, release: 2.55,
     hotSpot: 1, ai: 0.5,
+    motion: { dip: 0.07, jump: 0.34, fade: 0.12 },
     trait: { type: 'killer', name: '杀手本能', desc: '投丢后下一球判定窗口 +30%' },
   },
   {
@@ -128,6 +137,7 @@ export const SHOOTERS = [
     honors: '5 次总冠军',
     fill: 0.66, target: 0.87, zoneMs: 96, noise: 0.8, arc: 48, release: 2.6,
     hotSpot: 3, ai: 0.51,
+    motion: { dip: 0.06, jump: 0.3, fade: 0.15 },
     trait: { type: 'mamba', name: '曼巴精神', desc: '后面几个点不会疲劳，判定窗口不缩小' },
   },
   {
@@ -141,6 +151,7 @@ export const SHOOTERS = [
     honors: '4 次总冠军',
     fill: 0.68, target: 0.86, zoneMs: 94, noise: 0.85, arc: 44, release: 2.6,
     hotSpot: 2, ai: 0.52,
+    motion: { dip: 0.1, jump: 0.24, fade: 0.05 },
     trait: { type: 'power', name: '力量出手', desc: '超远球判定窗口不缩小' },
   },
 ];
