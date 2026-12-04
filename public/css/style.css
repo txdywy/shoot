@@ -698,3 +698,76 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .swipe-guide[hidden] { display: none; }
 .swipe-guide[data-state='good'] { color: #b3ffdf; border-color: #67e4b3a0; }
 .swipe-guide[data-state='fall'] { color: #ffbd9f; }
+
+/* ---------- 全明星射手档案 ---------- */
+#home { overflow-y: auto; justify-content: flex-start; touch-action: pan-y; }
+#home .home-wrap { flex: none; margin: auto 0; }
+.home-event { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px 4px 5px; letter-spacing: 1.5px; background: #0b1530c7; }
+.event-emblem { display: block; flex: none; }
+#home .tagline { margin: 9px 0 9px; }
+.home-lineup { display: flex; justify-content: center; gap: clamp(6px,3vw,14px); margin: 0 0 11px; }
+.home-star { width: clamp(49px,16vw,68px); flex: none; font-size: 10px; color: #fff0d4; line-height: 1.4; }
+.home-star-art { padding: 2px; position: relative; margin-bottom: 1px; }
+.home-star-art > svg:first-child { display: block; width: 100%; border-radius: 14px; outline: 1px solid #ffffff36; }
+.home-star-art .team-mark { width: 24px; height: 24px; position: absolute; bottom: 0; right: -4px; filter: drop-shadow(0 2px 3px #0b112c); }
+.fan-note { color: #bdc8df; font-size: 11px; padding-left: 4px; }
+#select { background: radial-gradient(ellipse at 15% 0%, #233b70 0%, transparent 35%), linear-gradient(168deg,#141b36 3%,#0a1329 45%,#050a18); }
+.roster-controls { width: min(960px,100%); flex: none; margin: 0 0 12px; padding: 13px; border: 1px solid #43506c; border-radius: 17px; background: #0d1730; }
+.roster-label { display: block; color: #ffd993; font-size: 12px; font-weight: 850; letter-spacing: .13em; margin-bottom: 7px; }
+#rosterSearch { width: 100%; min-height: 43px; box-sizing: border-box; border: 1px solid #526381; border-radius: 11px; background: #1a2b46; padding: 7px 10px; font: 500 16px var(--font); color: #fff; appearance: auto; -webkit-user-select: text; user-select: text; }
+#rosterSearch::placeholder { color: #b7c6e4; }
+.roster-filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 9px 0 7px; }
+.roster-filters button { padding: 5px 7px; min-height: 34px; border-radius: 999px; border: 1px solid #445575; font-size: 12px; background: #152440; color: #d9e7ff; white-space: nowrap; }
+.roster-filters button[aria-pressed="true"] { background: #fddd8d; color: #1f2639; font-weight: 900; border-color: #ffe19b; }
+.roster-meta { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap; font-size: 12px; color: #c4d4f2; }
+.roster-champions { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; cursor: pointer; }
+.roster-champions input { accent-color: #ffdc88; width: 16px; height: 16px; }
+#select :focus-visible { outline: 2px solid #ffd992; outline-offset: 3px; }
+.roster-empty { color: #d8e5fb; text-align: center; }
+#rosterMore { flex: none; width: min(960px,100%); margin: 0 0 6px; }
+#rosterMore[hidden] { display: none; }
+.shooter-grid { grid-template-columns: repeat(auto-fill,minmax(min(130px,100%),1fr)); flex: none; gap: 9px; }
+.shooter-grid[data-single="true"] { grid-template-columns: minmax(0, 250px); justify-content: center; }
+.shooter-card { display: grid; gap: 3px; align-content: start; padding: 8px 9px 10px; min-width: 0; }
+.shooter-card-meta { display: flex; justify-content: space-between; align-items: center; gap: 4px; min-width: 0; z-index: 1; }
+.shooter-card-meta .team-mark { width: 31px; height: 31px; flex: none; }
+.shooter-honor { display: inline-block; background: #14223f; color: #dceaff; border: 1px solid #52617b; border-radius: 999px; font-size: 10px; font-weight: 800; padding: 3px 5px; text-align: center; }
+.shooter-honor.is-champion { background: #ffe2a2; border-color: #ffedb6; color: #34212e; }
+.shooter-portrait { position: relative; z-index: 1; width: min(74%,100px); align-self: center; justify-self: center; }
+.shooter-portrait > svg { display: block; width: 100%; }
+.shooter-card .cn { font-size: clamp(12px,3.6vw,16px); line-height: 1.22; z-index: 1; }
+.shooter-card .en { font-size: 9px; letter-spacing: .04em; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.shooter-years { color: #ffe4ac; font-size: 10px; min-height: 12px; font-variant-numeric: tabular-nums; }
+.shooter-best { color: #baf4e4; font-size: 10px; }
+.shooter-card .trait { margin-top: 2px; }
+.shooter-card .style { margin-top: 0; min-height: 0; }
+.shooter-card .bars { margin-top: 4px; }
+.shooter-card .bar { font-size: 10px; grid-template-columns: 27px 1fr; }
+.board-player-art { display: block; position: relative; width: 42px; }
+.board-player-art > svg:first-child { display: block; width: 100%; height: auto; }
+.board-player-art .team-mark { position: absolute; width: 19px; height: 19px; right: -4px; bottom: -1px; filter: drop-shadow(0 1px 2px #07122d); }
+.board-list .nm { min-width: 0; overflow-wrap: anywhere; }
+.result-lineup { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.result-lineup[hidden] { display: none; }
+.player-ticket { display: grid; grid-template-columns: 32px minmax(0,1fr) 27px; align-items: center; gap: 6px; color: #fff2df; background: linear-gradient(110deg,#222839,#142644); border: 1px solid #4c536b; border-radius: 10px; padding: 4px 6px; text-align: left; flex: 1 1 135px; min-width: 0; }
+.ticket-portrait > svg, .ticket-mark > svg { width: 100%; display: block; }
+.ticket-copy b, .ticket-copy small { display: block; min-width: 0; overflow-wrap: anywhere; }
+.ticket-copy b { font-size: 12px; }
+.ticket-copy small { margin-top: 2px; color: #cdd8ee; font-size: 9px; }
+@media (max-width: 370px) {
+  .roster-controls { padding: 9px; }
+  .roster-filters button { font-size: 11px; }
+  .shooter-grid { gap: 7px; }
+  .shooter-card .style { font-size: 10px; }
+}
+@media (max-height: 470px) {
+  .home-lineup { margin-bottom: 5px; }
+  .home-star { width: 39px; }
+  .home-star-art .team-mark { width: 19px; height: 19px; }
+  #home .logo { margin-top: 6px; }
+  #home .logo span { font-size: 53px; }
+  #home .logo em { font-size: 20px; margin-top: 1px; }
+  #home .settings { margin-top: 8px; }
+  #home .home-btns .btn { min-height: 44px; padding-block: 8px; }
+  #roundEnd .result-lineup { margin-bottom: 4px; }
+}

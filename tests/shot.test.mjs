@@ -118,7 +118,7 @@ test('球员特性会改变判定窗口', () => {
 });
 
 test('球员数据完整', () => {
-  assert.equal(SHOOTERS.length, 10);
+  assert.ok(SHOOTERS.length >= 8, 'a full three-point contest needs eight distinct shooters');
   const ids = new Set();
   SHOOTERS.forEach((s) => {
     assert.ok(!ids.has(s.id));

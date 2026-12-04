@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=11" />
+  <link rel="stylesheet" href="css/style.css?v=12" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -42,9 +42,13 @@
   <!-- 首页 -->
   <section id="home" class="screen">
     <div class="home-wrap">
-      <div class="badge-line">ALL-STAR SATURDAY NIGHT</div>
+      <div class="badge-line home-event">
+        <svg aria-hidden="true" viewBox="0 0 32 32" width="25" height="25" class="event-emblem"><path d="M16 1 29 7v10q0 8-13 14Q3 25 3 17V7Z" fill="#f9ca70"/><path d="M16 4 26 9v8q0 6-10 10Q6 23 6 17V9Z" fill="#1a2b55"/><circle cx="16" cy="15.5" r="6.8" fill="#fd8947"/><path d="M10 13q7-4 12 2m-10 6q6-5 6-12m-1 13q-4-8-6-9" fill="none" stroke="#773b35" stroke-width="1.1"/></svg>
+        ALL-STAR · 三分之夜
+      </div>
       <h1 class="logo"><span>SHOOT</span><em>三分大赛</em></h1>
-      <p class="tagline">选一位传奇射手，70 秒，27 个球，满分 40。</p>
+      <p class="tagline">选一位 NBA 传奇射手，70 秒，27 个球。</p>
+      <div class="home-lineup" id="homeLineup" aria-label="精选射手"></div>
       <div class="home-btns">
         <button class="btn primary" data-action="contest">开始三分大赛</button>
         <button class="btn" data-action="practice">自由练习</button>
@@ -59,7 +63,7 @@
         <button class="chip" id="musicBtn">音乐 开</button>
         <button class="chip" id="rulesBtn">规则</button>
       </div>
-      <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听背景音乐</a></div>
+      <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听背景音乐</a> <span class="fan-note">非官方球迷游戏</span></div>
     </div>
   </section>
 
@@ -82,12 +86,26 @@
   </section>
 
   <!-- 选球员 -->
-  <section id="select" class="screen scroll">
+  <section id="select" class="screen scroll" aria-labelledby="selectTitle">
     <div class="screen-head">
       <button class="icon-btn" data-action="back-home" aria-label="返回">‹</button>
       <h2 id="selectTitle">选择你的射手</h2>
     </div>
+    <div class="roster-controls">
+      <label class="roster-label" for="rosterSearch">射手档案 · 1986–2026</label>
+      <input type="search" id="rosterSearch" placeholder="搜球员，例如 佩贾、Hornacek" autocomplete="off" maxlength="80" />
+      <div class="roster-filters" id="rosterEras" role="group" aria-label="年代">
+        <button type="button" data-era="all" aria-pressed="true">全部年代</button>
+        <button type="button" data-era="classic" aria-pressed="false">80–90 年代</button>
+        <button type="button" data-era="2000s" aria-pressed="false">2000 年代</button>
+        <button type="button" data-era="2010s" aria-pressed="false">2010 年代</button>
+        <button type="button" data-era="2020s" aria-pressed="false">2020 年代</button>
+      </div>
+      <div class="roster-meta"><div id="rosterCount" role="status"></div><label class="roster-champions"><input type="checkbox" id="rosterChampions" /> 只看大赛冠军</label></div>
+    </div>
     <div id="shooterGrid" class="shooter-grid"></div>
+    <p id="rosterEmpty" class="roster-empty" hidden>没找到这位射手，试试别名或切换年代。</p>
+    <button type="button" id="rosterMore" class="btn roster-more" hidden>显示更多射手</button>
   </section>
 
   <!-- 选花球架 -->
@@ -121,6 +139,7 @@
         </div>
         <div class="result-illustration" data-result-art aria-hidden="true"></div>
       </div>
+      <div class="result-lineup" id="boardLineup" hidden></div>
       <div class="board-btns" id="boardBtns"></div>
       <ol class="board-list" id="boardList"></ol>
     </div>
@@ -204,6 +223,7 @@
         </div>
         <div class="result-illustration" data-result-art aria-hidden="true"></div>
       </div>
+      <div class="result-lineup" id="roundLineup"></div>
       <p class="end-note" id="endNote"></p>
       <button class="btn primary result-next" data-action="end-next" id="endNext">看榜单</button>
       <dl class="round-stats" id="endLine" aria-label="本轮数据"></dl>
@@ -216,6 +236,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=14"></script>
+  <script type="module" src="js/main.js?v=15"></script>
 </body>
 </html>

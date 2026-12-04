@@ -1,3 +1,5 @@
+import { createTeamMark } from './team-marks.js';
+import { rosterMatches, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js';
@@ -149,9 +151,11 @@ document.addEventListener('click', (e) => {
   const a = btn.dataset.action;
   if (a === 'contest') {
     app.mode = 'contest';
+    resetRoster();
     openSelect();
   } else if (a === 'practice') {
     app.mode = 'practice';
+    resetRoster();
     openSelect();
   } else if (a === 'back-home') {
     goHome();
@@ -188,23 +192,66 @@ function jerseyImg(s, back = true) {
   return jerseyCache[key];
 }
 
-function openSelect() {
-  app.screen = 'select';
-  $('selectTitle').textContent = app.mode === 'practice' ? '自由练习：选择射手' : '三分大赛：选择你的射手';
+const roster = { era: 'all', limit: ROSTER_PAGE_SIZE };
+const rosterIndex = new Map(SHOOTERS.map(shooter => [shooter.id, shooter]));
+const markCache = new Map();
+function teamMark(s) {
+  const team = s.teamCode || s.team;
+  const key = `${team}:${s.teamYear ?? ''}`;
+  if (!markCache.has(key)) markCache.set(key, createTeamMark(team, { year: s.teamYear }).outerHTML);
+  return markCache.get(key);
+}
+
+function shooterTicket(s, note, mood = 'ready') {
+  return `<div class="player-ticket"><div class="ticket-portrait">${portraitMarkup(s, mood)}</div>
+    <div class="ticket-copy"><b>${s.nameCn}</b><small>${note} · ${s.teamCode || s.team} #${s.number}</small></div>
+    <span class="ticket-mark">${teamMark(s)}</span></div>`;
+}
+
+function featuredLineup() {
+  const picks = [['bird', '伯德'], ['hornacek', '霍纳塞克'], ['peja', '佩贾'], ['curry', '库里']];
+  $('homeLineup').innerHTML = picks
+    .filter(([id]) => rosterIndex.has(id))
+    .map(([id, label]) => {
+      const shooter = rosterIndex.get(id);
+      return `<div class="home-star"><div class="home-star-art">${portraitMarkup(shooter, 'made')}${teamMark(shooter)}</div><span>${label}</span></div>`;
+    }).join('');
+}
+
+function resetRoster() {
+  roster.era = 'all';
+  roster.limit = ROSTER_PAGE_SIZE;
+  $('rosterSearch').value = '';
+  $('rosterChampions').checked = false;
+}
+
+function renderRoster({ keepFocus = false } = {}) {
   const grid = $('shooterGrid');
-  grid.innerHTML = '';
-  const bests = store.get('bests', {});
-  SHOOTERS.forEach((s) => {
+  const query = $('rosterSearch').value;
+  const champions = $('rosterChampions').checked;
+  const matches = rosterMatches(SHOOTERS, { era: roster.era, query, champions });
+  const bests = store.get('bests', {}) || {};
+  const newFocusIndex = keepFocus ? grid.children.length : -1;
+  grid.replaceChildren();
+  grid.dataset.single = String(matches.length === 1);
+  for (const s of matches.slice(0, roster.limit)) {
     const r = ratings(s);
     const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'shooter-card';
     card.dataset.num = s.number;
+    card.dataset.shooter = s.id;
     card.style.setProperty('--c1', s.colors.base);
+    const count = s.contestTitles?.length || 0;
+    const honor = count ? `${count > 1 ? count + ' 届' : ''}三分冠军` : '时代射手';
+    const years = count ? s.contestTitles.join(' · ') : s.teamYear || '';
     card.innerHTML = `
-      ${bests[s.id] ? `<span class="best">最佳 ${bests[s.id]}</span>` : ''}
-      <img alt="" src="${jerseyImg(s)}" />
+      <div class="shooter-card-meta"><span class="shooter-honor${count ? ' is-champion' : ''}">${honor}</span>${teamMark(s)}</div>
+      <div class="shooter-portrait">${portraitMarkup(s, 'ready')}</div>
       <div class="cn">${s.nameCn}</div>
       <div class="en">${s.nameEn}</div>
+      <div class="shooter-years">${years}</div>
+      ${bests[s.id] ? `<span class="shooter-best">最佳 ${bests[s.id]} 分</span>` : ''}
       <div class="trait">${s.trait.name}</div>
       <div class="style">${s.style}</div>
       <div class="bars">
@@ -212,16 +259,58 @@ function openSelect() {
         <div class="bar"><span>稳定</span><i style="--w:${r.steady}%"></i></div>
         <div class="bar"><span>弧度</span><i style="--w:${r.arc}%"></i></div>
       </div>`;
-    card.addEventListener('click', () => {
-      unlockAudio();
-      sfx.click();
-      app.shooter = s;
-      world.arms.setShooter(s);
-      if (app.mode === 'practice') startPractice();
-      else openMoney();
-    });
     grid.appendChild(card);
-  });
+  }
+  const more = $('rosterMore');
+  more.hidden = matches.length <= roster.limit;
+  more.textContent = `再显示 ${Math.max(0, Math.min(ROSTER_PAGE_SIZE, matches.length - roster.limit))} 位射手`;
+  $('rosterCount').textContent = `已展示 ${Math.min(matches.length, roster.limit)} / ${matches.length} 位射手`;
+  $('rosterEmpty').hidden = matches.length !== 0;
+  $('rosterEras').querySelectorAll('button').forEach(button =>
+    button.setAttribute('aria-pressed', String(button.dataset.era === roster.era)));
+  if (newFocusIndex >= 0) grid.children[newFocusIndex]?.focus();
+}
+
+$('shooterGrid').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-shooter]');
+  const s = rosterIndex.get(button?.dataset.shooter);
+  if (!s || app.screen !== 'select') return;
+  unlockAudio();
+  sfx.click();
+  app.shooter = s;
+  world.arms.setShooter(s);
+  if (app.mode === 'practice') startPractice();
+  else openMoney();
+});
+$('rosterSearch').addEventListener('input', (event) => {
+  if (event.isComposing) return;
+  roster.limit = ROSTER_PAGE_SIZE;
+  renderRoster();
+});
+$('rosterSearch').addEventListener('compositionend', () => {
+  roster.limit = ROSTER_PAGE_SIZE;
+  renderRoster();
+});
+$('rosterChampions').addEventListener('change', () => {
+  roster.limit = ROSTER_PAGE_SIZE;
+  renderRoster();
+});
+$('rosterEras').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-era]');
+  if (!button) return;
+  roster.era = button.dataset.era;
+  roster.limit = ROSTER_PAGE_SIZE;
+  renderRoster();
+});
+$('rosterMore').addEventListener('click', () => {
+  roster.limit += ROSTER_PAGE_SIZE;
+  renderRoster({ keepFocus: true });
+});
+
+function openSelect() {
+  app.screen = 'select';
+  $('selectTitle').textContent = app.mode === 'practice' ? '自由练习：选择射手' : '三分大赛：选择你的射手';
+  renderRoster();
   show('select');
   $('select').scrollTop = 0;
 }
@@ -277,13 +366,8 @@ function startContest() {
   stopGame();
   const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
   const rng = makeRng(seed);
-  const others = SHOOTERS.filter((s) => s.id !== app.shooter.id);
-  // 随机挑 7 位对手
-  for (let i = others.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [others[i], others[j]] = [others[j], others[i]];
-  }
-  const field = [{ id: app.shooter.id, me: true }, ...others.slice(0, 7).map((s) => ({ id: s.id, me: false }))];
+  const others = pickContestOpponents(SHOOTERS, app.shooter.id, rng);
+  const field = [{ id: app.shooter.id, me: true }, ...others.map(s => ({ id: s.id, me: false }))];
   field.forEach((f) => {
     if (!f.me) f.r1 = simulateRound(cpuShooter(getShooter(f.id), settings.difficulty), rng).score;
   });
@@ -295,7 +379,7 @@ function entryRow(entry, score, opts = {}) {
   const s = getShooter(entry.id);
   const cls = [entry.me ? 'me' : '', opts.out ? 'out' : '', opts.cut ? 'cut' : '', opts.winner ? 'winner' : ''].join(' ');
   const sc = score === null || score === undefined ? `<span class="sc wait">${opts.waitText || '待出场'}</span>` : `<span class="sc">${score}</span>`;
-  return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><img alt="" src="${jerseyImg(s)}" /><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${s.nameEn}</span></span>${sc}</li>`;
+  return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><span class="board-player-art">${portraitMarkup(s, opts.winner ? 'made' : 'ready')}${teamMark(s)}</span><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${s.nameEn}</span></span>${sc}</li>`;
 }
 
 let boardAction = null;
@@ -306,6 +390,10 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
   const start = $('boardStart');
   const result = $('boardResult');
   result.hidden = true;
+  const spotlight = $('boardLineup');
+  spotlight.hidden = true;
+  spotlight.replaceChildren();
+  let winningShooter = null;
   start.hidden = true;
   btns.innerHTML = '';
   boardAction = null;
@@ -414,6 +502,7 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
         winner = winner || tied[0];
       }
       const ws = getShooter(winner.id);
+      winningShooter = ws;
       const iWon = winner.me;
       const myFinal = ranked.find(e => e.me);
       const myFirst = c.field.find(e => e.me)?.r1;
@@ -449,6 +538,16 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
     }
   }
   list.innerHTML = html;
+  if (!result.hidden) {
+    spotlight.hidden = false;
+    if (winningShooter) {
+      spotlight.innerHTML = shooterTicket(winningShooter, '本场冠军', 'made') +
+        (winningShooter.id !== app.shooter.id ? shooterTicket(app.shooter, '你的射手', 'miss') : '');
+    } else {
+      const mood = result.dataset.mood === 'advance' ? 'made' : result.dataset.mood === 'close' ? 'miss' : 'ready';
+      spotlight.innerHTML = shooterTicket(app.shooter, '你的射手', mood);
+    }
+  }
   show('board');
   $('board').scrollTop = 0;
   if (!result.hidden) $('boardTitle').focus({ preventScroll: true });
@@ -537,6 +636,8 @@ function showTieLoss(mine, ot) {
   app.screen = 'board';
   $('boardStart').hidden = true;
   paintResult($('boardResult'), 'close', { caption: `加赛拿到 ${mine} 分。深呼吸，再挑战一次。` });
+  $('boardLineup').innerHTML = shooterTicket(app.shooter, '你的射手', 'miss');
+  $('boardLineup').hidden = false;
   $('boardPhase').textContent = '加赛结果';
   $('boardTitle').textContent = '加赛惜败';
   $('boardSub').textContent = `加赛你投了 ${mine} 分。`;
@@ -1574,6 +1675,7 @@ function finishRound(g) {
   paintResult($('endResult'), summary.mood, summary.record && !previousBest ? {
     tag: '首个成绩', heading: '第一次登榜！', caption: '收好这枚贴纸。下一轮，试着超过自己。',
   } : undefined);
+  $('roundLineup').innerHTML = shooterTicket(app.shooter, '本轮射手', summary.record ? 'hot' : summary.mood === 'close' ? 'miss' : 'ready');
   if (summary.record || summary.score > 0) saveBest(summary.score);
   app.screen = 'roundEnd';
   show('roundEnd');
@@ -1811,6 +1913,7 @@ function stepGame(g, dt) {
 }
 
 // ---------- 启动 ----------
+featuredLineup();
 refreshHome();
 requestAnimationFrame(() => {
   // 加载页还在时把着色器和贴图都准备好，第一次投篮不卡
