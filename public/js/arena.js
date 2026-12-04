@@ -736,11 +736,17 @@ export function shotClock() {
     // 没点亮的数码管
     ctx.fillStyle = 'rgba(255,40,30,0.08)';
     ctx.fillText('88.8', c.width / 2, c.height / 2 + 4);
-    ctx.fillStyle = red ? '#ff2a1f' : '#ffd23f';
-    ctx.shadowColor = ctx.fillStyle;
-    ctx.shadowBlur = 12;
+    // 最后 10 秒每 0.1 秒重画一次：发光用两层半透明描边代替 shadowBlur（模糊在手机 CPU 上贵得多）
+    const glow = red ? '255,42,31' : '255,210,63';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(${glow},0.12)`;
+    ctx.lineWidth = 14;
+    ctx.strokeText(text, c.width / 2, c.height / 2 + 4);
+    ctx.strokeStyle = `rgba(${glow},0.22)`;
+    ctx.lineWidth = 6;
+    ctx.strokeText(text, c.width / 2, c.height / 2 + 4);
+    ctx.fillStyle = `rgb(${glow})`;
     ctx.fillText(text, c.width / 2, c.height / 2 + 4);
-    ctx.shadowBlur = 0;
     tex.needsUpdate = true;
   }
   draw('');

@@ -964,8 +964,9 @@ function getStamina(g) {
 
 function updateStamina(g) {
   const panel = $('stamina');
-  panel.hidden = g.kind === 'practice';
-  if (panel.hidden) return;
+  const hide = g.kind === 'practice';
+  if (panel.hidden !== hide) panel.hidden = hide;
+  if (hide) return;
   const value = Math.round(getStamina(g) * 50) * 2;
   if (value === g.fatiguePct) return;
   g.fatiguePct = value;
