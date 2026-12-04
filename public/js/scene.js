@@ -707,7 +707,8 @@ export function createWorld(canvas) {
   const armPose = { hp: { hw: 0.3, hh: 0.3 }, d: 0.62 };
 
   // 球架：所有球架的横杆、支腿各用一个 InstancedMesh；架上的球按类型各一个 InstancedMesh
-  // （三次绘制画完二十多个球，拿走一个球就把它缩到 0）。架上的球比手里的球远，用低一点的面数。
+  // （三次绘制画完二十多个球；拿走一个球就把最后一个实例挪到它的位置、数量减一，拿走的球不再占顶点）。
+  // 架上的球比手里的球远，用低一点的面数。
   const racksGroup = new THREE.Group();
   scene.add(racksGroup);
   const S = shared();
@@ -717,8 +718,7 @@ export function createWorld(canvas) {
   const rackE = new THREE.Euler();
   const rackV = new THREE.Vector3();
   const ONE = new THREE.Vector3(1, 1, 1);
-  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-  const rackBallGeo = new THREE.SphereGeometry(BALL_R, 24, 16);
+  const rackBallGeo = new THREE.SphereGeometry(BALL_R, 22, 14);
   const instanced = (geo, mat, capacity) => {
     const m = new THREE.InstancedMesh(geo, mat, capacity);
     m.count = 0;
@@ -744,10 +744,15 @@ export function createWorld(canvas) {
     return { p, f, r };
   }
 
-  function addInstance(mesh, matrix) {
+  function addInstance(mesh, matrix, owner = null) {
     if (mesh.count >= mesh.instanceMatrix.count) return -1;
     const index = mesh.count++;
     mesh.setMatrixAt(index, matrix);
+    if (owner) {
+      if (!mesh.userData.owners) mesh.userData.owners = [];
+      mesh.userData.owners[index] = owner;
+      owner.index = index;
+    }
     return index;
   }
 
@@ -784,8 +789,9 @@ export function createWorld(canvas) {
             ONE,
           );
           const matrix = new THREE.Matrix4().multiplyMatrices(group, rackMatrix);
-          const mesh = rackBallMeshes[ball.type] || rackBallMeshes.regular;
-          balls.push({ mesh, index: addInstance(mesh, matrix), matrix });
+          const b = { mesh: rackBallMeshes[ball.type] || rackBallMeshes.regular, index: -1, matrix };
+          addInstance(b.mesh, matrix, b);
+          balls.push(b);
         });
       } else {
         // 超远球：单独的展台
@@ -799,25 +805,39 @@ export function createWorld(canvas) {
           rackQ.setFromEuler(rackE.set(Math.random() * 6, Math.random() * 6, 0)),
           ONE,
         );
-        balls.push({ mesh: rackBallMeshes.deep, index: addInstance(rackBallMeshes.deep, matrix), matrix });
+        const b = { mesh: rackBallMeshes.deep, index: -1, matrix };
+        addInstance(b.mesh, matrix, b);
+        balls.push(b);
       }
       rackBalls.push(balls);
     });
     [rails, legs, ...Object.values(rackBallMeshes)].forEach((m) => { m.instanceMatrix.needsUpdate = true; });
   }
 
-  function showRackBall(b, on) {
-    if (!b || b.index < 0) return;
-    b.mesh.setMatrixAt(b.index, on ? b.matrix : ZERO);
-    b.mesh.instanceMatrix.needsUpdate = true;
-  }
-
   function takeRackBall(si, bi) {
-    showRackBall(rackBalls[si] && rackBalls[si][bi], false);
+    const b = rackBalls[si] && rackBalls[si][bi];
+    if (!b || b.index < 0) return;
+    const { mesh } = b;
+    const owners = mesh.userData.owners;
+    const last = mesh.count - 1;
+    if (b.index !== last) {
+      const moved = owners[last];
+      mesh.setMatrixAt(b.index, moved.matrix);
+      owners[b.index] = moved;
+      moved.index = b.index;
+    }
+    owners[last] = null;
+    mesh.count = last;
+    b.index = -1;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   function resetRackBalls() {
-    rackBalls.forEach((arr) => arr.forEach((b) => showRackBall(b, true)));
+    rackBalls.forEach((arr) => arr.forEach((b) => {
+      if (b.index >= 0) return;
+      addInstance(b.mesh, b.matrix, b);
+      b.mesh.instanceMatrix.needsUpdate = true;
+    }));
   }
 
   function setHandBall(type) {
