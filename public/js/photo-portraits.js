@@ -10,9 +10,10 @@ const references = {
   },
   "allen": {
     "url": "https://commons.wikimedia.org/wiki/File:RayAllen20.jpg",
-    "label": "头像照片：Keith Allison 摄，2008 年 1 月 13 日 · 波士顿凯尔特人（非游戏所选的超音速赛季）",
+    "label": "转绘参考：Keith Allison 摄，2008 年 1 月 13 日 · 波士顿凯尔特人（头像球衣按游戏的超音速赛季绘制）",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
-    "licenseLabel": "CC BY-SA 2.0"
+    "licenseLabel": "CC BY-SA 2.0",
+    "treatment": "依据照片转绘，球衣按游戏赛季绘制"
   },
   "miller": {
     "url": "https://www.nba.com/pacers/reggie-recalls-his-eight-points-nine-seconds",
@@ -28,9 +29,10 @@ const references = {
   },
   "lillard": {
     "url": "https://commons.wikimedia.org/wiki/File:Damian_Lillard0_(cropped).jpg",
-    "label": "头像照片：Frenchieinportland 摄、Eurofan88 裁切，2018 年 3 月 1 日 · 波特兰开拓者",
+    "label": "转绘参考：Frenchieinportland 摄、Eurofan88 裁切，2018 年 3 月 1 日 · 波特兰开拓者",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-    "licenseLabel": "CC BY-SA 4.0"
+    "licenseLabel": "CC BY-SA 4.0",
+    "treatment": "依据照片转绘，球衣按游戏赛季绘制"
   },
   "jordan": {
     "url": "https://www.sportskeeda.com/basketball/news-everybody-else-honda-civic-gilbert-arenas-claims-bugatti-michael-jordan-elite-athlete-era",
@@ -84,9 +86,10 @@ const references = {
   },
   "richardson": {
     "url": "https://commons.wikimedia.org/wiki/File:Quentin_Richardson.jpg",
-    "label": "头像照片：Keith Allison 摄，2007 年 1 月 17 日 · 纽约尼克斯（非游戏所选的太阳赛季）",
+    "label": "转绘参考：Keith Allison 摄，2007 年 1 月 17 日 · 纽约尼克斯（头像球衣按游戏的太阳赛季绘制）",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
-    "licenseLabel": "CC BY-SA 2.0"
+    "licenseLabel": "CC BY-SA 2.0",
+    "treatment": "依据照片转绘，球衣按游戏赛季绘制"
   },
   "kapono": {
     "url": "https://www.nba.com/stats/player/2574/shooting",
@@ -183,15 +186,15 @@ const references = {
 };
 
 export const photoPortraitReferences = Object.freeze(Object.assign(Object.create(null), references));
-// Keep original URLs immutable for the other 39 players.
-const revised = new Set(['lebron', 'allen', 'lillard', 'richardson']);
+// Version changed players individually so all previously deployed URLs stay immutable.
+const revisions = new Map([['lebron', 'v3'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
 const curryReactions = Object.freeze({ made: 'curry-made', miss: 'curry-miss', hot: 'curry-focus' });
 const warmed = new Set();
 
 export function photoPortraitAsset(id, mood = 'ready') {
   if (typeof id !== 'string' || !Object.hasOwn(photoPortraitReferences, id)) return '';
   const name = id === 'curry' && Object.hasOwn(curryReactions, mood) ? curryReactions[mood] : id;
-  return `/portraits/${revised.has(id) ? 'v3' : 'v1'}/${name}.webp`;
+  return `/portraits/${revisions.get(id) ?? 'v1'}/${name}.webp`;
 }
 
 // Warm only the selected player's extra frames, never the whole roster.
