@@ -55,3 +55,20 @@ test('severe foreground stutter downshifts quickly instead of treating every spi
   assert.equal(q.level, 1);
   assert.deepEqual(changes, [1.5, 1.25, 1]);
 });
+
+test('a level that keeps proving too slow is retried less and less often', () => {
+  const {q, changes, frames} = simulate({coarse: false, dpr: 2});
+  // Start at 2x. Every time 2x is reached it is too slow again.
+  const cycle = () => { frames(200, .025); frames(1200, 1/60); };
+  cycle(); cycle(); cycle();
+  const ups = changes.filter((v, i) => i && v > changes[i - 1]).length;
+  const downs = changes.filter((v, i) => i && v < changes[i - 1]).length;
+  assert.ok(downs >= 2);
+  // Without back-off each 20 s calm spell would climb straight back to 2x.
+  const before = changes.length;
+  frames(200, .025);
+  frames(4 * 82, 1/60); // ~5.5 s: enough for a fresh level, not a struck one
+  assert.ok(q.level < 2);
+  assert.ok(ups <= downs);
+  assert.ok(changes.length >= before);
+});

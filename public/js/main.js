@@ -59,6 +59,7 @@ let focalY;
 const reticle = $('reticle');
 const aimArc = $('aimArc');
 const aimArcPath = $('aimArcPath');
+const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
 const swipeGuide = $('swipeGuide');
 function resize() {
@@ -963,8 +964,9 @@ function getStamina(g) {
 
 function updateStamina(g) {
   const panel = $('stamina');
-  panel.hidden = g.kind === 'practice';
-  if (panel.hidden) return;
+  const hide = g.kind === 'practice';
+  if (panel.hidden !== hide) panel.hidden = hide;
+  if (hide) return;
   const value = Math.round(getStamina(g) * 50) * 2;
   if (value === g.fatiguePct) return;
   g.fatiguePct = value;
@@ -1286,6 +1288,7 @@ function updateAimArc(g, at, hold, swipe) {
   if (d !== g.arcPath || !aimArc.classList.contains('show')) {
     g.arcPath = d;
     aimArcPath.setAttribute('d', d);
+    aimArcUnder.setAttribute('d', d);
     aimArc.classList.toggle('show', d.includes('L'));
   }
 }
@@ -1574,16 +1577,46 @@ function frame(t) {
   world.update(dt);
   world.render();
   if (g && !g.finished) world.quality.sample(frameGap, t);
+  if (stats) stats(t);
 }
+
+// 网址后面加 ?stats 显示帧率、帧时间、绘制调用、三角形数和渲染分辨率，方便在真机上看性能
+const stats = new URLSearchParams(location.search).has('stats') ? (() => {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:6px;top:calc(6px + env(safe-area-inset-top));z-index:99;pointer-events:none;'
+    + 'font:600 11px/1.35 ui-monospace,Menlo,monospace;color:#9effc8;background:rgba(0,0,0,.6);padding:4px 6px;border-radius:6px;white-space:pre';
+  document.body.appendChild(el);
+  let from = 0;
+  let frames = 0;
+  let worst = 0;
+  let prev = 0;
+  return (t) => {
+    if (prev) worst = Math.max(worst, t - prev);
+    prev = t;
+    frames += 1;
+    if (!from) from = t;
+    if (t - from < 500) return;
+    const info = world.renderer.info.render;
+    el.textContent = `${(frames * 1000 / (t - from)).toFixed(0)} fps  ${((t - from) / frames).toFixed(1)} ms  max ${worst.toFixed(0)}\n`
+      + `${info.calls} calls  ${(info.triangles / 1000).toFixed(1)}k tris  dpr ${world.renderer.getPixelRatio()}`;
+    from = t;
+    frames = 0;
+    worst = 0;
+  };
+})() : null;
 
 // 手里的球在相机前 HAND_D 米处，按屏幕大小缩放，让它在手机竖屏和电脑横屏上看起来都差不多大
 const HAND_D = 0.62;
+const HAND_POSE = { hh: 0, hw: 0, scale: 1 };
 function handPose() {
   const hh = HAND_D * Math.tan((camera.fov * Math.PI) / 360);
   const hw = hh * camera.aspect;
   const scale = Math.max(0.22, Math.min(0.75, (0.13 * 2 * hw) / 0.24));
   world.handBall.scale.setScalar(scale);
-  return { hh, hw, scale };
+  HAND_POSE.hh = hh;
+  HAND_POSE.hw = hw;
+  HAND_POSE.scale = scale;
+  return HAND_POSE;
 }
 
 const camTmp = new THREE.Vector3();

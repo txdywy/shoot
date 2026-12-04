@@ -1,6 +1,6 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
-import { boxByMaterial, buildArena, shotClock } from './arena.js';
+import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js';
 import { createArms } from './arms.js';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
@@ -274,6 +274,11 @@ export function createQuality(renderer, {
   let slow = 0;
   let smooth = 0;
   let last = null;
+  // A level that already proved too slow needs a longer calm spell before it
+  // is tried again (4, 8, 16... windows). Each switch resizes the drawing
+  // buffer and costs a visible hitch, so a phone hovering at the edge must
+  // not bounce between two sharpness levels every few seconds.
+  const strikes = new Map();
   renderer.setPixelRatio(level);
 
   function resetWindow() {
@@ -302,8 +307,14 @@ export function createQuality(renderer, {
       slow = avg > 1 / 48 ? slow + 1 : 0;
       smooth = avg < 1 / 57 ? smooth + 1 : 0;
       let next = level;
-      if (slow >= 2 || avg > 1 / 30) next = Math.max(min, Math.round((level - 0.25) * 100) / 100);
-      else if (smooth >= 4) next = Math.min(cap, Math.round((level + 0.25) * 100) / 100);
+      if (slow >= 2 || avg > 1 / 30) {
+        next = Math.max(min, Math.round((level - 0.25) * 100) / 100);
+        if (next !== level) strikes.set(level, (strikes.get(level) || 0) + 1);
+      } else {
+        const up = Math.min(cap, Math.round((level + 0.25) * 100) / 100);
+        const need = 4 * 2 ** Math.min(4, Math.max(0, (strikes.get(up) || 0) - 1));
+        if (smooth >= need) next = up;
+      }
       if (next === level) return;
       level = next;
       slow = smooth = 0;
@@ -486,7 +497,9 @@ export function createWorld(canvas) {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const W = COURT.maxX - COURT.minX;
   const D = COURT.maxZ - COURT.minZ;
-  const floorMap = floorTexture(Math.min(8, maxAniso));
+  // 手机上 4 倍各向异性就够清楚，8 倍在大块斜看的地板上很吃显存带宽
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const floorMap = floorTexture(Math.min(coarse ? 4 : 8, maxAniso));
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
     new THREE.MeshPhongMaterial({
@@ -644,6 +657,10 @@ export function createWorld(canvas) {
   const springBox = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.12), rimMat);
   springBox.position.set(0, RIM_H - 0.08, BOARD_Z + 0.08);
   rimGroup.add(springBox);
+  // 静止的零件按材质合并：篮架从三十多次绘制降到十次左右。篮板组、篮筐组各自合并，碰框/打板时照样能颤。
+  mergeChildren(boardGroup);
+  mergeChildren(rimGroup);
+  mergeChildren(hoop);
   const net = buildNet();
   hoop.add(net);
   scene.add(hoop);
@@ -673,7 +690,8 @@ export function createWorld(canvas) {
   for (let i = 0; i < 7; i += 1) {
     const mesh = makeBall('regular');
     mesh.visible = false;
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    // 每个球的影子单独一份材质：影子浓淡跟着各自的高度走（共用一份时最后一个球说了算）
+    const shadow = new THREE.Mesh(shadowGeo, i ? shadowMat.clone() : shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.visible = false;
     scene.add(mesh, shadow);
@@ -688,12 +706,35 @@ export function createWorld(canvas) {
   const arms = createArms(camera);
   const armPose = { hp: { hw: 0.3, hh: 0.3 }, d: 0.62 };
 
-  // 球架
+  // 球架：所有球架的横杆、支腿各用一个 InstancedMesh；架上的球按类型各一个 InstancedMesh
+  // （三次绘制画完二十多个球；拿走一个球就把最后一个实例挪到它的位置、数量减一，拿走的球不再占顶点）。
+  // 架上的球比手里的球远，用低一点的面数。
   const racksGroup = new THREE.Group();
   scene.add(racksGroup);
-  let rackBalls = []; // [spotIndex][ballIndex] => mesh
   const S = shared();
   const rackMatrix = new THREE.Matrix4();
+  const rackTmp = new THREE.Matrix4();
+  const rackQ = new THREE.Quaternion();
+  const rackE = new THREE.Euler();
+  const rackV = new THREE.Vector3();
+  const ONE = new THREE.Vector3(1, 1, 1);
+  const rackBallGeo = new THREE.SphereGeometry(BALL_R, 22, 14);
+  const instanced = (geo, mat, capacity) => {
+    const m = new THREE.InstancedMesh(geo, mat, capacity);
+    m.count = 0;
+    // Racks spread over the whole three-point arc; one bounding sphere per
+    // batch would cull nothing useful and must be refreshed every round.
+    m.frustumCulled = false;
+    racksGroup.add(m);
+    return m;
+  };
+  const rails = instanced(S.railGeo, S.rackMat, 24);
+  const legs = instanced(S.legGeo, S.rackDark, 48);
+  const rackBallMeshes = {};
+  Object.keys(ballMats).forEach((k) => { rackBallMeshes[k] = instanced(rackBallGeo, ballMats[k], 40); });
+  const rackExtras = new THREE.Group();
+  racksGroup.add(rackExtras);
+  let rackBalls = []; // [spotIndex][ballIndex] => { mesh, index, matrix }
 
   function frameFor(spot) {
     const p = spotPosition(spot);
@@ -703,71 +744,99 @@ export function createWorld(canvas) {
     return { p, f, r };
   }
 
+  function addInstance(mesh, matrix, owner = null) {
+    if (mesh.count >= mesh.instanceMatrix.count) return -1;
+    const index = mesh.count++;
+    mesh.setMatrixAt(index, matrix);
+    if (owner) {
+      if (!mesh.userData.owners) mesh.userData.owners = [];
+      mesh.userData.owners[index] = owner;
+      owner.index = index;
+    }
+    return index;
+  }
+
   function setRacks(spots) {
-    // Release per-rack instance buffers before another round builds new racks.
-    racksGroup.traverse((node) => { if (node.isInstancedMesh) node.dispose(); });
-    while (racksGroup.children.length) racksGroup.remove(racksGroup.children[0]);
+    while (rackExtras.children.length) rackExtras.remove(rackExtras.children[0]);
+    [rails, legs, ...Object.values(rackBallMeshes)].forEach((m) => { m.count = 0; });
     rackBalls = [];
-    spots.forEach((spot, si) => {
+    const group = new THREE.Matrix4();
+    spots.forEach((spot) => {
       const { p, f, r } = frameFor(spot);
-      const g = new THREE.Group();
       const balls = [];
       if (spot.kind === 'rack') {
         const cx = p.x + r.x * 0.62 + f.x * 0.05;
         const cz = p.z + r.z * 0.62 + f.z * 0.05;
-        g.position.set(cx, 0, cz);
-        g.rotation.y = Math.atan2(f.x, f.z);
+        group.compose(rackV.set(cx, 0, cz), rackQ.setFromEuler(rackE.set(0, Math.atan2(f.x, f.z), 0)), ONE);
         // 斜放的球架：靠近球员的一端低
-        const rails = new THREE.InstancedMesh(S.railGeo, S.rackMat, 2);
-        const legs = new THREE.InstancedMesh(S.legGeo, S.rackDark, 4);
         rackMatrix.makeRotationX(0.09);
-        rails.setMatrixAt(0, rackMatrix.setPosition(-0.1, 0.78, 0.15));
-        rails.setMatrixAt(1, rackMatrix.setPosition(0.1, 0.78, 0.15));
-        let leg = 0;
+        for (const x of [-0.1, 0.1]) addInstance(rails, rackTmp.multiplyMatrices(group, rackMatrix.setPosition(x, 0.78, 0.15)));
         for (const z of [-0.48, 0.78]) {
-          for (const x of [-0.12, 0.12]) legs.setMatrixAt(leg++, rackMatrix.makeTranslation(x, 0.4, z));
+          for (const x of [-0.12, 0.12]) addInstance(legs, rackTmp.multiplyMatrices(group, rackMatrix.makeTranslation(x, 0.4, z)));
         }
-        g.add(rails, legs);
         if (spot.moneyRack) {
           const tag = new THREE.Mesh(S.tagGeo, S.tagMat);
-          tag.position.set(0, 0.62, -0.5);
-          g.add(tag);
+          tag.position.set(0, 0.62, -0.5).applyMatrix4(group);
+          tag.rotation.y = Math.atan2(f.x, f.z);
+          rackExtras.add(tag);
         }
         spot.balls.forEach((ball, bi) => {
-          const m = makeBall(ball.type);
           // 第一个球在靠近球员的一端（-z 是朝篮筐方向）
           const z = 0.62 - bi * 0.25;
-          m.position.set(0, 0.78 + BALL_R * 0.8 + (0.62 - z) * 0.09, z);
-          m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
-          g.add(m);
-          balls.push(m);
+          rackMatrix.compose(
+            rackV.set(0, 0.78 + BALL_R * 0.8 + (0.62 - z) * 0.09, z),
+            rackQ.setFromEuler(rackE.set(Math.random() * 6, Math.random() * 6, 0)),
+            ONE,
+          );
+          const matrix = new THREE.Matrix4().multiplyMatrices(group, rackMatrix);
+          const b = { mesh: rackBallMeshes[ball.type] || rackBallMeshes.regular, index: -1, matrix };
+          addInstance(b.mesh, matrix, b);
+          balls.push(b);
         });
       } else {
         // 超远球：单独的展台
         const cx = p.x + r.x * 0.55;
         const cz = p.z + r.z * 0.55;
-        g.position.set(cx, 0, cz);
         const stand = new THREE.Mesh(S.standGeo, S.standMat);
-        stand.position.y = 0.45;
-        g.add(stand);
-        const m = makeBall('deep');
-        m.position.y = 0.9 + BALL_R;
-        g.add(m);
-        balls.push(m);
+        stand.position.set(cx, 0.45, cz);
+        rackExtras.add(stand);
+        const matrix = new THREE.Matrix4().compose(
+          rackV.set(cx, 0.9 + BALL_R, cz),
+          rackQ.setFromEuler(rackE.set(Math.random() * 6, Math.random() * 6, 0)),
+          ONE,
+        );
+        const b = { mesh: rackBallMeshes.deep, index: -1, matrix };
+        addInstance(b.mesh, matrix, b);
+        balls.push(b);
       }
-      racksGroup.add(g);
       rackBalls.push(balls);
     });
+    [rails, legs, ...Object.values(rackBallMeshes)].forEach((m) => { m.instanceMatrix.needsUpdate = true; });
   }
 
   function takeRackBall(si, bi) {
-    const m = rackBalls[si] && rackBalls[si][bi];
-    if (m) m.visible = false;
+    const b = rackBalls[si] && rackBalls[si][bi];
+    if (!b || b.index < 0) return;
+    const { mesh } = b;
+    const owners = mesh.userData.owners;
+    const last = mesh.count - 1;
+    if (b.index !== last) {
+      const moved = owners[last];
+      mesh.setMatrixAt(b.index, moved.matrix);
+      owners[b.index] = moved;
+      moved.index = b.index;
+    }
+    owners[last] = null;
+    mesh.count = last;
+    b.index = -1;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   function resetRackBalls() {
-    rackBalls.forEach((arr) => arr.forEach((m) => {
-      m.visible = true;
+    rackBalls.forEach((arr) => arr.forEach((b) => {
+      if (b.index >= 0) return;
+      addInstance(b.mesh, b.matrix, b);
+      b.mesh.instanceMatrix.needsUpdate = true;
     }));
   }
 
@@ -926,6 +995,8 @@ export function createWorld(canvas) {
     [[S.railGeo, S.rackMat], [S.legGeo, S.rackDark], [S.tagGeo, S.tagMat], [S.standGeo, S.standMat]].forEach(([g, m]) => tmp.add(new THREE.Mesh(g, m)));
     scene.add(tmp);
     const restore = [];
+    const counts = racksGroup.children.filter((m) => m.isInstancedMesh).map((m) => [m, m.count]);
+    counts.forEach(([m]) => { m.count = Math.max(1, m.count); });
     [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), handBall, arms.root].forEach((o) => {
       restore.push([o, o.visible]);
       o.visible = true;
@@ -939,6 +1010,7 @@ export function createWorld(canvas) {
     restore.forEach(([o, v]) => {
       o.visible = v;
     });
+    counts.forEach(([m, c]) => { m.count = c; });
     scene.remove(tmp);
   }
 

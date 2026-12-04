@@ -1,6 +1,8 @@
 // 性能基准：用无头 Chromium 打开游戏，进入自由练习，一边连续投篮一边测 6 秒帧时间。
 // 软件渲染下的绝对数值比真机慢得多，只用来做前后对比。
 // 用法：node tests/perf/bench.mjs [秒数]
+// BENCH_ROOT=别的 public 目录 可以测另一份代码（CI 用它对比 main 和改动后的版本）；
+// BENCH_OUT=文件 把结果追加成 JSON 行。
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../public');
+const root = path.resolve(process.env.BENCH_ROOT || path.resolve(here, '../../public'));
 const secs = Number(process.argv[2] || 6);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
@@ -89,6 +91,7 @@ async function bench(ctxOpts, label) {
   r.scriptMsPerFrame = +(((m1.ScriptDuration - m0.ScriptDuration) * 1000) / r.frames).toFixed(2);
   r.heapMB = +(m1.JSHeapUsedSize / 1048576).toFixed(1);
   console.log(label, JSON.stringify(r));
+  if (process.env.BENCH_OUT) fs.appendFileSync(process.env.BENCH_OUT, `${JSON.stringify({ label: label.trim(), ...r })}\n`);
   await ctx.close();
 }
 
