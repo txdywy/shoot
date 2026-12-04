@@ -1,4 +1,4 @@
-// Reference links are provenance only. Only the original game illustrations are loaded.
+// Source links are attribution/provenance only; all portraits load locally.
 const references = {
   "curry": {
     "url": "https://www.nba.com/warriors/gallery/2015-media-day-portraits",
@@ -9,8 +9,10 @@ const references = {
     "label": "人像底稿：2015 媒体日（相邻赛季），Noah Graham 摄"
   },
   "allen": {
-    "url": "https://www.gettyimages.dk/detail/news-photo/ray-allen-of-the-seattle-supersonics-looks-on-against-the-news-photo/53200851",
-    "label": "人像底稿：Jeff Gross 摄，2005 年 1 月 25 日，雷·阿伦身穿西雅图 34 号"
+    "url": "https://commons.wikimedia.org/wiki/File:RayAllen20.jpg",
+    "label": "头像照片：Keith Allison 摄，2008 年 1 月 13 日 · 波士顿凯尔特人（非游戏所选的超音速赛季）",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "licenseLabel": "CC BY-SA 2.0"
   },
   "miller": {
     "url": "https://www.nba.com/pacers/reggie-recalls-his-eight-points-nine-seconds",
@@ -25,8 +27,10 @@ const references = {
     "label": "人像底稿：真人照片（肤色、五官及发型）"
   },
   "lillard": {
-    "url": "https://photostore.nba.com/featured/15-damian-lillard-sam-forencich.html",
-    "label": "人像底稿：Sam Forencich 摄，2018 年 9 月 24 日开拓者媒体日"
+    "url": "https://commons.wikimedia.org/wiki/File:Damian_Lillard0_(cropped).jpg",
+    "label": "头像照片：Frenchieinportland 摄、Eurofan88 裁切，2018 年 3 月 1 日 · 波特兰开拓者",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "licenseLabel": "CC BY-SA 4.0"
   },
   "jordan": {
     "url": "https://www.sportskeeda.com/basketball/news-everybody-else-honda-civic-gilbert-arenas-claims-bugatti-michael-jordan-elite-athlete-era",
@@ -37,8 +41,10 @@ const references = {
     "label": "人像底稿：NBA 档案：2006 年 81 分一战"
   },
   "lebron": {
-    "url": "https://www.gettyimages.no/detail/news-photo/lebron-james-of-the-miami-heat-poses-during-the-teams-media-news-photo/154806878",
-    "label": "人像底稿：2012 热火季前媒体日，白头带及当时的短胡须"
+    "url": "https://commons.wikimedia.org/wiki/File:LeBron_James_Dec_2012_3.jpg",
+    "label": "头像照片：scott mecum 摄，2012 年 12 月 20 日 · 迈阿密热火",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+    "licenseLabel": "CC BY 2.0"
   },
   "peja": {
     "url": "https://www.nba.com/kings/blog/stojakovic-career-retrospective",
@@ -77,8 +83,10 @@ const references = {
     "label": "人像底稿：NBA 官方本人档案；与掘金 2003–04 球衣档案一起参照"
   },
   "richardson": {
-    "url": "https://valleyofthesuns.com/phoenix-suns-team-3-point-stats-climb-player-record-stood-20-years",
-    "label": "人像底稿：真人照片（肤色、五官及发型）"
+    "url": "https://commons.wikimedia.org/wiki/File:Quentin_Richardson.jpg",
+    "label": "头像照片：Keith Allison 摄，2007 年 1 月 17 日 · 纽约尼克斯（非游戏所选的太阳赛季）",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "licenseLabel": "CC BY-SA 2.0"
   },
   "kapono": {
     "url": "https://www.nba.com/stats/player/2574/shooting",
@@ -183,7 +191,7 @@ const warmed = new Set();
 export function photoPortraitAsset(id, mood = 'ready') {
   if (typeof id !== 'string' || !Object.hasOwn(photoPortraitReferences, id)) return '';
   const name = id === 'curry' && Object.hasOwn(curryReactions, mood) ? curryReactions[mood] : id;
-  return `/portraits/${revised.has(id) ? 'v2' : 'v1'}/${name}.webp`;
+  return `/portraits/${revised.has(id) ? 'v3' : 'v1'}/${name}.webp`;
 }
 
 // Warm only the selected player's extra frames, never the whole roster.

@@ -362,6 +362,14 @@ function openMoney() {
     link.rel = 'noopener noreferrer';
     link.textContent = ref.label;
     item.append(link);
+    if (ref.licenseUrl) {
+      const license = document.createElement('a');
+      license.href = ref.licenseUrl;
+      license.target = '_blank';
+      license.rel = 'noopener noreferrer';
+      license.textContent = ref.licenseLabel;
+      item.append(' · ', license, ' · 已裁切、去背景与微调曝光');
+    }
     links.append(item);
   }
   drawMoneyCourt();
