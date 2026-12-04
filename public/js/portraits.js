@@ -8,6 +8,57 @@ const hairBlack = '#252126';
 const darkBeard = '#302327';
 const fade = '#453030';
 const features = {
+  peja: {
+    jaw: 'M22 29Q21 13 40 12Q59 14 57 33L55 47Q53 56 47 63Q40 67 33 61Q25 55 24 46Z',
+    hair: shape('M22 33L21 22Q20 17 25 15L25 12L31 15L35 9L40 13L45 9L48 13L54 13Q60 16 58 28L55 33L53 23L48 20L31 21L26 25L25 32Z', '#382631') +
+      line('M26 18l8-4m3 2 7-3m2 3 7 2', '#624335', 1.35),
+    detail: line('M29 51l3 4m15 2 4-6M38 58h4', '#8e604a', 1.15),
+    nose: 'M41 38l-4 8 4 1.5',
+  },
+  hornacek: {
+    jaw: 'M21 34Q22 16 39 15Q56 14 59 32L57 46Q56 55 49 60Q40 65 32 60Q24 55 22 46Z',
+    hair: shape('M22 34L20 28Q18 20 24 16Q26 11 34 13Q40 8 50 12Q60 12 61 24L57 33L55 26L51 21L45 22L40 20L35 22L32 20L26 25L25 33Z', '#755743') +
+      line('M24 23q5-8 14-9m2 3q9-4 16 0m-6 3 4 2', '#c09363', 1.5),
+    detail: line('M26 43l3 2m22-1 3-2', '#ad7758', 1.15),
+    eyesColor: '#4f655c',
+    eyes: 1.1,
+    nose: 'M40 40q-4 5-1 7l3-.5',
+  },
+  scott: {
+    jaw: 'M21 33Q19 12 39 11Q59 11 61 29L59 47Q56 55 48 61L41 64L32 61Q24 57 22 46Z',
+    hair: shape('M21 33 19 25Q19 13 28 13L46 10Q61 10 61 25L58 33L55 25L51 22L30 22L25 26L24 33Z', '#2c2127'),
+    detail: shape('M30 49q10-7 21 0l-2 2q-9-4-17 0z', '#35262a'),
+  },
+  horry: {
+    jaw: 'M24 31Q22 11 38 11Q55 9 57 28L56 46Q54 55 47 63Q41 69 34 64Q25 59 24 46Z',
+    hair: shape('M23 35 21 24Q20 14 29 12L48 12Q59 15 58 27L56 34 53 25 47 21 32 21 26 26 25 34Z', '#30232a') +
+      line('M25 19q12-4 25-2', '#503633', 1.4),
+    beard: shape('M32 49q8-4 16 0l-2 2q-6-2-12 0zm4 8q5 2 10-1l-1 5q-6 4-10 0z', '#30232a'),
+    nose: 'M40 40l-1 7 4 1',
+  },
+  terry: {
+    jaw: 'M22 32Q22 13 40 12Q58 12 59 29L58 44Q57 52 49 58Q41 65 32 60Q24 54 22 44Z',
+    hair: shape('M22 28Q23 13 40 12Q56 12 59 28L55 27Q50 17 40 17Q28 19 25 28Z', '#4b3030') +
+      shape('M21 25Q40 21 59 25L60 32Q40 27 21 32Z', '#f3eedd') +
+      line('M22 30q17-4 36 0', '#6b9bc1', 1),
+    beard: shape('M33 48q8-3 16 0l-2 2q-6-2-12 1zm3 7q3 3 9 0l-1 5q-5 3-9-1z', '#39282b'),
+    eyes: -.7,
+  },
+  durant: {
+    jaw: 'M25 30Q24 11 38 10Q54 9 57 26L56 45Q52 59 46 64Q40 67 35 63Q27 55 25 45Z',
+    hair: shape('M24 30Q20 13 35 11Q52 7 56 20L57 29L53 24Q51 16 40 17Q27 18 27 30Z', '#32272c') +
+      line('M28 18q6-5 15-5', '#5f3c33', 1.3),
+    detail: shape('M33 50q6-5 16-1l-2 2q-7-2-12 0zm4 8q4 2 8 0l-1 5q-4 2-6 0z', '#32272c'),
+    nose: 'M40 38l-2 9 3 1',
+  },
+  harden: {
+    jaw: 'M19 30Q20 12 39 11Q60 10 61 28L59 46Q56 59 46 65Q39 68 32 64Q22 59 21 45Z',
+    hair: shape('M20 33Q17 25 21 21Q17 14 24 12Q26 6 33 9Q38 4 43 8Q49 4 53 10Q64 11 62 22L60 32L56 26L51 22L30 23L25 27L24 33Z', '#262125'),
+    beard: shape('M20 41q5 8 10 9 5-6 10-4 6-2 11 4 4-2 8-9 2 8-1 16l-3 3-1 5-5 2-2 5-6-3-5 3-3-5-6-2-1-4q-6-6-6-20z', '#232025') +
+      line('M28 55l3 7m5-8 2 8m7-8-2 11m9-13-2 8', '#4d3330', 1.25),
+    eyes: -.3,
+  },
+
   curry: {
     jaw: 'M22 31Q21 14 40 13Q58 13 59 31L57 45Q55 56 49 60Q39 66 32 60Q25 55 23 45Z',
     hair: shape('M21 32Q19 26 22 22Q20 16 26 16Q27 10 33 12Q38 6 43 10Q49 7 52 13Q59 11 60 19Q63 24 58 33L55 25Q54 20 50 20Q46 23 42 20Q37 22 32 20Q25 23 25 31Z', darkBeard) +
@@ -83,6 +134,71 @@ const tint = (color, target, amount) => {
   const rgb = [16, 8, 0].map(shift => Math.round(((value >> shift) & 255) * (1 - amount) + target * amount));
   return '#' + rgb.map(part => part.toString(16).padStart(2, '0')).join('');
 };
+// Art direction for the wider roster: silhouette, hair treatment, hair tint, facial
+// hair, and optional brows/eye tint. Signature characters above keep bespoke paths.
+const profiles = {
+  ellis: [0, 1, '#302329', 4], hodges: [2, 1, '#292227', 1],
+  price: [1, 2, '#5b4034', 0], rice: [3, 0, '#302328', 1],
+  legler: [2, 3, '#51382e', 0, '#4b594a'], kerr: [1, 4, '#926343', 0, '#416778'],
+  lenard: [3, 1, '#282024', 3], richardson: [3, 5, '#2b2024', 2],
+  kapono: [0, 2, '#503528', 1], cook: [2, 5, '#292025', 4],
+  pierce: [3, 1, '#292025', 2], jones: [0, 0, '#2d2328', 3],
+  love: [3, 3, '#52372f', 4], kyrie: [1, 5, '#2c2428', 4],
+  belinelli: [2, 6, '#51352d', 4], gordon: [3, 5, '#251f24', 3],
+  booker: [1, 5, '#34262a', 2], harris: [2, 6, '#57391f', 4, '#435d68'],
+  hield: [3, 7, '#2b2325', 3], towns: [3, 7, '#271f23', 4],
+  herro: [0, 4, '#694638', 1, '#495d69'], mullin: [0, 8, '#9a643a', 0],
+  petrovic: [2, 3, '#4d352e', 0], nash: [1, 9, '#825a3a', 0],
+  korver: [1, 6, '#63412e', 0, '#56756a'], redick: [2, 8, '#593c2d', 2],
+};
+const jaws = [
+  'M22 31Q22 12 40 11Q57 10 58 29L56 46Q53 59 46 64Q41 67 35 63Q26 57 23 46Z',
+  'M24 30Q24 10 40 11Q56 11 57 29L55 46Q54 55 47 59L41 63L34 61Q25 56 24 45Z',
+  'M21 31Q21 13 40 13Q59 12 60 31L59 47Q55 54 49 57L46 63H34L30 59Q24 55 22 46Z',
+  'M20 31Q20 12 40 12Q60 12 60 31L59 46Q56 58 50 62Q39 67 30 62Q23 58 21 46Z',
+];
+const crops = [
+  '', // shaved silhouette
+  'M22 32Q19 17 27 13Q42 8 53 14Q61 17 58 32L55 30 53 23 46 19 32 20 26 24 25 31Z',
+  'M22 33Q17 24 23 18L25 13 30 14Q35 7 43 11Q55 9 59 17Q62 23 57 33L54 25 48 20 39 22 34 20 27 24 25 32Z',
+  'M22 34 19 24Q17 15 27 12Q33 7 40 11Q50 6 56 13Q64 18 58 33L54 28Q45 31 43 24Q38 27 33 23L25 28 25 34Z',
+  'M21 34 19 24Q17 19 23 14L26 14 27 9 34 12 42 7 48 9 53 8 61 15 60 25 57 32 54 27 52 19 45 20 36 18 30 22 26 23 24 34Z',
+  'M21 33Q17 27 22 22Q18 15 24 14Q23 7 31 10Q36 5 41 9Q46 6 50 11Q59 8 58 17Q65 22 58 33L54 24 49 21 43 23 37 20 32 22 27 23 24 32Z',
+  'M22 35 19 27Q15 20 22 16L24 12 33 13Q38 5 47 10L52 9Q63 13 61 22L58 34 54 25 52 22 44 25 39 21 34 22 30 20 26 25 24 33Z',
+  'M21 36 22 28 18 22 20 16 23 15 22 9 29 7 32 12 35 5 41 8 44 5 49 9 55 7 58 11 56 16 61 19 58 27 59 34 55 31 50 22 31 21 28 24 26 33Z',
+  'M21 36 19 25 21 14 25 12 28 7 47 6 55 10 60 15 60 25 57 34 54 25 51 19 29 18 26 23 25 33Z',
+  'M20 41Q15 32 17 23Q16 14 26 11Q39 4 56 12Q66 15 62 32L63 42 58 48 55 28 46 19Q40 23 35 24L30 23 26 32 24 47Z',
+];
+const whiskers = [
+  '', 'M33 50q7-5 15 0l-2 1q-6-2-11 0z',
+  'M31 49q8-5 18 0l-2 2q-8-3-14 0zm5 7q5 3 10 0l-2 4-5 1z',
+  'M27 48q5 6 9 7l4 2 5-2q6-2 10-8l-3 9q-13 13-23 0z',
+  'M24 43q5 8 12 11l5 2 7-3q7-3 9-10l-1 11-5 6-8 5-8-2-8-6z',
+];
+function assembleProfile(id, skin) {
+  if (typeof id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(id) || !/[a-z0-9]/.test(id)) return {};
+  let seed = 2166136261;
+  for (const c of id) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+  const hash = seed >>> 0;
+  const [jaw, crop, hairColor, beard, eyesColor] = Object.hasOwn(profiles, id)
+    ? profiles[id]
+    : [hash % jaws.length, (hash >>> 6) % crops.length,
+      ['#2b2328', '#4e332f', '#73503d'][(hash >>> 14) % 3], (hash >>> 19) % whiskers.length];
+  const eyeline = ((hash >>> 25) % 5 - 2) * .35;
+  const tilt = (hash >>> 23) % 3 - 1;
+  return {
+    jaw: jaws[jaw],
+    hair: crop ? shape(crops[crop], hairColor) +
+      line('M25 18q8-4 16-4m4 0 8 3', tint(hairColor, 180, .29), 1.1)
+      : line('M26 25q7-12 21-11', tint(skin, 245, .23), 1.4),
+    beard: beard ? shape(whiskers[beard], hairColor) : '',
+    eyesColor,
+    eyes: eyeline,
+    nose: `M40 40l${-2 + tilt} 6 3 1.2`,
+    detail: line(`M28 ${45 + eyeline}l3 1m18-.5 3-1`, tint(skin, 230, .20), 1.0),
+  };
+}
+
 const highlight = '#fff5d9';
 const skinInk = '#322021';
 
@@ -95,10 +211,10 @@ const reactions = {
 
 /** Trusted self-contained markup from roster appearance and one of ready/made/miss/hot. */
 export function portraitMarkup(shooter, mood = 'ready') {
-  const model = Object.hasOwn(features, shooter?.id) ? features[shooter.id] : {};
   const kind = Object.hasOwn(reactions, mood) ? mood : 'ready';
   const face = reactions[kind];
   const skin = hex(shooter?.look?.skin, '#9a6243');
+  const model = Object.hasOwn(features, shooter?.id) ? features[shooter.id] : assembleProfile(shooter?.id, skin);
   const jersey = hex(shooter?.colors?.base, '#24476d');
   const accent = hex(shooter?.colors?.accent, '#efbb63');
   const shadow = tint(skin, 20, .27);
@@ -133,7 +249,7 @@ export function portraitMarkup(shooter, mood = 'ready') {
     <path d="M26 43q3-4 7-1m14 0q4-2 7 1" fill="none" stroke="${fleck}" opacity=".72" stroke-width="1.15" stroke-linecap="round"/>
     ${model.hair ?? ''}${model.beard ?? ''}
     ${line(face.brows, browInk, 1.9)}${eyes}
-    ${line('M40 40l-2 6 3 1.2', shadow, 1.55)}
+    ${line(model.nose ?? 'M40 40l-2 6 3 1.2', shadow, 1.55)}
     ${model.detail ?? ''}${mouth}
   </svg>`;
 }

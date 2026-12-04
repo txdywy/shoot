@@ -1,3 +1,5 @@
+import { TEAM_PALETTES, LEGACY_ROSTER_META, HISTORICAL_SHOOTERS, CONTEST_TEAMS, seasonEra } from './roster-history.js';
+
 // 球员投篮参数。数值是按每位球员公认的投篮风格换算出来的游戏参数，不是官方数据。
 //
 // fill      从按下到出手顶点的时间（秒），越小出手越快
@@ -19,7 +21,7 @@
 export const STATION_NAMES = ['右侧底角', '右侧 45°', '弧顶', '左侧 45°', '左侧底角'];
 
 // 卡通肤色色票按球员单独调色；光照由场景决定，不对照片像素取样。
-export const SHOOTERS = [
+const ORIGINAL_SHOOTERS = [
   {
     id: 'curry',
     nameCn: '斯蒂芬·库里',
@@ -202,6 +204,68 @@ export const SHOOTERS = [
   },
 ];
 
+// Distinct, stable game timing marks by shooter; adding another entry does not move existing marks.
+const POWER_MARKS = {
+  peja: 0.733, hornacek: 0.695, ellis: 0.714, hodges: 0.683, price: 0.670,
+  rice: 0.758, legler: 0.716, kerr: 0.689, lenard: 0.720, richardson: 0.739,
+  kapono: 0.727, cook: 0.685, pierce: 0.783, jones: 0.752, love: 0.765,
+  kyrie: 0.702, belinelli: 0.729, gordon: 0.691, booker: 0.725, harris: 0.722,
+  hield: 0.687, towns: 0.796, herro: 0.708, mullin: 0.704, petrovic: 0.676,
+  nash: 0.681, korver: 0.679, redick: 0.672, scott: 0.712, horry: 0.771,
+  terry: 0.677, durant: 0.760, harden: 0.718,
+};
+
+const TRAITS = {
+  pure: {type:'pure', name:'纯射手', desc:'完美出手区更宽'},
+  money: {type:'money', name:'花球专注', desc:'花球判定窗口 +30%'},
+  deep: {type:'deep', name:'超远射手', desc:'超远球判定窗口 ×1.15'},
+  streak: {type:'streak', name:'手感爆棚', desc:'连中 4 球后判定窗口 +35%，断了就清零'},
+  heat: {type:'heat', name:'越投越热', desc:'连中 3 球后判定窗口 +25%'},
+  killer: {type:'killer', name:'迅速调整', desc:'上一球未进时，下一球判定窗口 +30%'},
+  clutch: {type:'clutch', name:'最后一刻', desc:'剩余 15 秒时判定窗口 +30%'},
+  power: {type:'power', name:'力量出手', desc:'超远球判定窗口不缩小'},
+};
+
+function historicalMeta(teamCode, teamYear, titles, medalTeams) {
+  return {
+    teamCode, teamYear, contestTitles: titles,
+    contestWinTeams: medalTeams || Object.fromEntries(titles.map(year => [year, teamCode])),
+    era: seasonEra(titles[0] ?? teamYear),
+    role: titles.length ? 'champion' : 'legend',
+  };
+}
+
+function historicalShooter(row) {
+  const [id, nameCn, nameEn, palette, teamCode, teamYear, number, heightCm, titles,
+    trait, style, [fill, target, zoneMs, noise, arc, release, hotSpot, ai], skin,
+    shootHand = 'right', aliases = []] = row;
+  const [team, base, accent, text] = TEAM_PALETTES[palette];
+  const tall = heightCm >= 203;
+  const quick = fill <= 0.57;
+  return {
+    id, nameCn, nameEn, aliases, team, number, heightCm, shootHand,
+    ...historicalMeta(teamCode, teamYear, titles, CONTEST_TEAMS[id]),
+    colors: {base, accent, text},
+    style, honors: titles.length ? '三分大赛冠军 ' + titles.join('、') : '历史射手',
+    fill, target, zoneMs, noise, arc, release, hotSpot, ai,
+    sweetPower: POWER_MARKS[id],
+    releasePhase: quick ? 0.74 : tall ? 0.88 : 0.82,
+    motion: {dip: quick ? 0.048 : 0.078, jump: tall ? 0.19 : quick ? 0.16 : 0.195,
+      fade: trait === 'killer' ? 0.065 : id === 'harden' ? 0.085 : 0},
+    form: {setX: hotSpot === 0 || hotSpot === 4 ? 0.15 : 0.10,
+      setY: tall ? 1.16 : 0.94, elbow: trait === 'power' ? 0.43 : 0.18,
+      oneMotion: quick || id === 'harden', follow: trait === 'pure' ? 0.59 : 0.46, push: quick ? 0.25 : 0.15},
+    look: {skin, tattoo: {right:null, left:null}, band: null, sleeve: null},
+    trait: TRAITS[trait],
+  };
+}
+
+// Keep original ID order for saved selections, keyboard navigation, and stable links.
+export const SHOOTERS = [
+  ...ORIGINAL_SHOOTERS.map(s => ({...s, aliases: [], ...historicalMeta(...LEGACY_ROSTER_META[s.id])})),
+  ...HISTORICAL_SHOOTERS.map(historicalShooter),
+];
+
 export function getShooter(id) {
   return SHOOTERS.find((s) => s.id === id) || SHOOTERS[0];
 }
@@ -215,3 +279,4 @@ export function ratings(s) {
     arc: clamp((s.arc - 42) * 11 + 20),
   };
 }
+
