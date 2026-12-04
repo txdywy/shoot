@@ -368,7 +368,7 @@ function openMoney() {
       license.target = '_blank';
       license.rel = 'noopener noreferrer';
       license.textContent = ref.licenseLabel;
-      item.append(' · ', license, ' · 已裁切、去背景与微调曝光');
+      item.append(' · ', license, ' · ', ref.treatment ?? '已裁切、去背景与微调曝光');
     }
     links.append(item);
   }
