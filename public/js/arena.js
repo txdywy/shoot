@@ -33,6 +33,61 @@ export function boxByMaterial(w, h, d, faces) {
   return new THREE.Mesh(geometry, materials);
 }
 
+// Bake the static single-material meshes that are direct children of `group`
+// into one mesh per material (positions/normals/uvs pre-transformed into the
+// group's space). The group itself keeps its own transform, so shaking a
+// group still moves everything in it; a shared material (e.g. an LED colour
+// that flashes) still drives every merged part.
+export function mergeChildren(group) {
+  const buckets = new Map();
+  for (const child of group.children) {
+    if (!child.isMesh || child.isInstancedMesh || child.isSkinnedMesh || Array.isArray(child.material) || child.children.length) continue;
+    const g = child.geometry;
+    if (!g.index || !g.attributes.position || !g.attributes.normal || !g.attributes.uv) continue;
+    if (!buckets.has(child.material)) buckets.set(child.material, []);
+    buckets.get(child.material).push(child);
+  }
+  for (const [material, meshes] of buckets) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map((m) => {
+      m.updateMatrix();
+      return m.geometry.clone().applyMatrix4(m.matrix);
+    });
+    const vertices = parts.reduce((n, p) => n + p.attributes.position.count, 0);
+    const indices = parts.reduce((n, p) => n + p.index.count, 0);
+    const pos = new Float32Array(vertices * 3);
+    const nor = new Float32Array(vertices * 3);
+    const uv = new Float32Array(vertices * 2);
+    const idx = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+    let v = 0;
+    let i = 0;
+    for (const p of parts) {
+      pos.set(p.attributes.position.array, v * 3);
+      nor.set(p.attributes.normal.array, v * 3);
+      uv.set(p.attributes.uv.array, v * 2);
+      const src = p.index.array;
+      for (let k = 0; k < src.length; k += 1) idx[i + k] = src[k] + v;
+      v += p.attributes.position.count;
+      i += src.length;
+      p.dispose();
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.setIndex(new THREE.BufferAttribute(idx, 1));
+    geometry.computeBoundingSphere();
+    const merged = new THREE.Mesh(geometry, material);
+    merged.renderOrder = meshes[0].renderOrder;
+    meshes.forEach((m) => {
+      group.remove(m);
+      m.geometry.dispose();
+    });
+    group.add(merged);
+  }
+  return group;
+}
+
 export function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -187,21 +242,25 @@ const ADS = [
 ];
 
 // 一条连续滚动的 LED 广告带：n 块广告首尾相接，贴图横向重复
+// 每块广告按 512 宽来画，但横向压到 448 像素：9 块一共 4032 像素，不超过部分手机 4096 的贴图上限
+// （超了 three 会在主线程重新缩放一遍）。贴图本来就是横向拉伸贴上去的，看起来和原来一样。
 function ledStrip(order, segW = 512, h = 96) {
-  const tex = canvasTex(segW * order.length, h, (ctx) => {
+  const px = 448;
+  const tex = canvasTex(px * order.length, h, (ctx) => {
     order.forEach((idx, i) => {
       ctx.save();
-      ctx.translate(i * segW, 0);
+      ctx.translate(i * px, 0);
       ctx.beginPath();
-      ctx.rect(0, 0, segW, h);
+      ctx.rect(0, 0, px, h);
       ctx.clip();
+      ctx.scale(px / segW, 1);
       ADS[idx % ADS.length](ctx, segW, h);
       ctx.restore();
     });
     // LED 像素网格
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, segW * order.length, 1);
-    for (let x = 0; x < segW * order.length; x += 4) ctx.fillRect(x, 0, 1, h);
+    for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, px * order.length, 1);
+    for (let x = 0; x < px * order.length; x += 4) ctx.fillRect(x, 0, 1, h);
   });
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
@@ -412,9 +471,13 @@ export function buildArena(scene, renderer) {
     out.setAttribute('aHead', new THREE.BufferAttribute(isHead, 1));
     return out;
   })();
-  // Tile by world-space X/Z so the renderer skips off-camera stands. Keep
-  // the original fan order for RNG (colors, scale and flashes stay identical).
-  const tileKey = (s) => `${Math.floor(s[0] / 7)}:${Math.floor(s[2] / 7)}`;
+  // One mesh per stand section (3 behind the baseline, 4 down each side) so
+  // the renderer can still skip sections off camera without paying ~30 draw
+  // calls for 7 m tiles. Keep the original fan order for RNG (colors, scale
+  // and flashes stay identical).
+  const tileKey = (s) => (s[3]
+    ? `${s[3]}:${Math.max(0, Math.min(3, Math.floor((s[2] + 8) / 6.2)))}`
+    : `b:${Math.max(0, Math.min(2, Math.floor((s[0] + 15) / 10)))}`);
   const tiles = new Map();
   for (const seat of fans) {
     const key = tileKey(seat);
@@ -477,18 +540,20 @@ export function buildArena(scene, renderer) {
   dots.wrapT = THREE.RepeatWrapping;
   dots.repeat.set(4, 2);
   const upperMat = new THREE.MeshBasicMaterial({ map: dots, color: 0x4a5370 });
+  const upper = new THREE.Group();
   const upperBack = new THREE.Mesh(new THREE.PlaneGeometry(44, 13), upperMat);
   upperBack.position.set(0, 13.4, -25.6);
   upperBack.rotation.x = -0.62;
-  scene.add(upperBack);
+  upper.add(upperBack);
   [-1, 1].forEach((side) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(34, 13), upperMat);
     m.position.set(side * 27.2, 12.8, 4);
     m.rotation.order = 'YXZ';
     m.rotation.y = (-side * Math.PI) / 2;
     m.rotation.x = -0.62;
-    scene.add(m);
+    upper.add(m);
   });
+  scene.add(mergeChildren(upper));
 
   // ---- 端区大屏（篮筐后面高处） ----
   const big = screenCanvas(512, 256);
@@ -605,19 +670,21 @@ export function buildArena(scene, renderer) {
 
   // ---- 球馆墙面（最外圈，很暗） ----
   const wallMat = new THREE.MeshBasicMaterial({ color: 0x03050b, fog: false });
+  const shell = new THREE.Group();
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(70, 30), wallMat);
   wall.position.set(0, 15, -31);
-  scene.add(wall);
+  shell.add(wall);
   [-1, 1].forEach((side) => {
     const sw = new THREE.Mesh(new THREE.PlaneGeometry(70, 30), wallMat);
     sw.position.set(side * 32, 15, 6);
     sw.rotation.y = (-side * Math.PI) / 2;
-    scene.add(sw);
+    shell.add(sw);
   });
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), wallMat);
   ceiling.position.set(0, 21, 4);
   ceiling.rotation.x = Math.PI / 2;
-  scene.add(ceiling);
+  shell.add(ceiling);
+  scene.add(mergeChildren(shell));
 
   // 闪光灯随机出现在有人的位置
   function standPoint(v) {

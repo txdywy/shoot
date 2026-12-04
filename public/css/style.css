@@ -369,8 +369,14 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   box-shadow: 0 0 18px rgba(255, 100, 0, 0.7);
   display: none;
 }
-.hud-streak.show { display: block; animation: fire 0.6s ease infinite alternate; }
-@keyframes fire { to { box-shadow: 0 0 28px rgba(255, 170, 0, 0.95); } }
+/* 呼吸的光晕放在伪元素上只改透明度：交给合成器，不用每帧重画阴影 */
+.hud-streak::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 28px rgba(255, 170, 0, 0.95); opacity: 0;
+}
+.hud-streak.show { display: block; }
+.hud-streak.show::after { animation: fire 0.6s ease infinite alternate; }
+@keyframes fire { to { opacity: 1; } }
 
 /* 力度条 */
 .meter {
@@ -554,8 +560,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .aim-arc.show { display: block; }
 .aim-arc path {
   fill: none; stroke-width: 2.3; stroke-dasharray: 2 6; stroke-linecap: round;
-  filter: drop-shadow(0 1px 1px #101c30);
 }
+/* 深色描边垫在下面代替 drop-shadow 滤镜：滤镜每次改路径都要整块重新栅格化，手机上很贵 */
+.aim-arc path.under { stroke: #101c30; stroke-width: 3.6; stroke-opacity: .55; transform: translateY(1px); }
 .reticle {
   display: none; position: absolute; left: 0; top: 0; z-index: 1;
   pointer-events: none; color: #fff5db;
@@ -587,7 +594,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   .hud-jersey canvas { width: 62px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hud-portrait svg, .hud-time.low .value, .hud-streak.show, .hint-bar { animation: none !important; }
+  .hud-portrait svg, .hud-time.low .value, .hud-streak.show::after, .hint-bar { animation: none !important; }
 }
 
 .audio-note { margin: 9px 0 0; font-size: 11px; color: var(--muted); }
