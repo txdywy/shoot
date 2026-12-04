@@ -1,5 +1,6 @@
+import { peakProfile, withPeakLook } from './peak-profile.js';
 import { createTeamMark } from './team-marks.js';
-import { rosterMatches, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
+import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js';
@@ -107,7 +108,7 @@ const app = {
   game: null, // 当前这一轮
 };
 resize();
-world.arms.setShooter(app.shooter);
+world.arms.setShooter(withPeakLook(app.shooter));
 
 // ---------- 首页 ----------
 function refreshHome() {
@@ -193,9 +194,15 @@ function jerseyImg(s, back = true) {
 }
 
 const roster = { era: 'all', limit: ROSTER_PAGE_SIZE };
+const kitLabels = { home: '主场款', road: '客场款', alternate: '特别版' };
+const catalog = popularRoster(SHOOTERS.map(shooter => ({
+  ...withPeakLook(shooter), peakSeason: peakProfile(shooter)?.season,
+})));
 const rosterIndex = new Map(SHOOTERS.map(shooter => [shooter.id, shooter]));
+const editions = new Map(catalog.map(shooter => [shooter.id, shooter]));
 const markCache = new Map();
-function teamMark(s) {
+function teamMark(shooter) {
+  const s = editions.get(shooter.id) || shooter;
   const team = s.teamCode || s.team;
   const key = `${team}:${s.teamYear ?? ''}`;
   if (!markCache.has(key)) markCache.set(key, createTeamMark(team, { year: s.teamYear }).outerHTML);
@@ -203,13 +210,14 @@ function teamMark(s) {
 }
 
 function shooterTicket(s, note, mood = 'ready') {
+  const p = peakProfile(s);
   return `<div class="player-ticket"><div class="ticket-portrait">${portraitMarkup(s, mood)}</div>
-    <div class="ticket-copy"><b>${s.nameCn}</b><small>${note} · ${s.teamCode || s.team} #${s.number}</small></div>
+    <div class="ticket-copy"><b>${s.nameCn}</b><small>${note} · ${p?.season || ''} ${p?.team || s.team} #${p?.number || s.number}</small></div>
     <span class="ticket-mark">${teamMark(s)}</span></div>`;
 }
 
 function featuredLineup() {
-  const picks = [['bird', '伯德'], ['hornacek', '霍纳塞克'], ['peja', '佩贾'], ['curry', '库里']];
+  const picks = [['curry', '库里'], ['jordan', '乔丹'], ['kobe', '科比'], ['lebron', '詹姆斯']];
   $('homeLineup').innerHTML = picks
     .filter(([id]) => rosterIndex.has(id))
     .map(([id, label]) => {
@@ -223,13 +231,17 @@ function resetRoster() {
   roster.limit = ROSTER_PAGE_SIZE;
   $('rosterSearch').value = '';
   $('rosterChampions').checked = false;
+  $('rosterStyle').value = 'all';
+  $('rosterFilters').open = false;
 }
 
 function renderRoster({ keepFocus = false } = {}) {
   const grid = $('shooterGrid');
   const query = $('rosterSearch').value;
   const champions = $('rosterChampions').checked;
-  const matches = rosterMatches(SHOOTERS, { era: roster.era, query, champions });
+  const style = $('rosterStyle').value;
+  const filtered = query.trim() || roster.era !== 'all' || champions || style !== 'all';
+  const matches = rosterMatches(catalog, { era: roster.era, query, champions, style });
   const bests = store.get('bests', {}) || {};
   const newFocusIndex = keepFocus ? grid.children.length : -1;
   grid.replaceChildren();
@@ -244,13 +256,15 @@ function renderRoster({ keepFocus = false } = {}) {
     card.style.setProperty('--c1', s.colors.base);
     const count = s.contestTitles?.length || 0;
     const honor = count ? `${count > 1 ? count + ' 届' : ''}三分冠军` : '时代射手';
-    const years = count ? s.contestTitles.join(' · ') : s.teamYear || '';
+    const years = count ? s.contestTitles.join(' · ') : '';
+    const p = peakProfile(s);
     card.innerHTML = `
       <div class="shooter-card-meta"><span class="shooter-honor${count ? ' is-champion' : ''}">${honor}</span>${teamMark(s)}</div>
       <div class="shooter-portrait">${portraitMarkup(s, 'ready')}</div>
       <div class="cn">${s.nameCn}</div>
       <div class="en">${s.nameEn}</div>
-      <div class="shooter-years">${years}</div>
+      <div class="shooter-edition"><b>${p?.season || ''}</b><span>${p?.team || s.team} · #${s.number}</span>${p ? `<small>${kitLabels[p.jersey]}</small>` : ''}</div>
+      ${years ? `<div class="shooter-years">夺冠：${years}</div>` : ''}
       ${bests[s.id] ? `<span class="shooter-best">最佳 ${bests[s.id]} 分</span>` : ''}
       <div class="trait">${s.trait.name}</div>
       <div class="style">${s.style}</div>
@@ -266,6 +280,8 @@ function renderRoster({ keepFocus = false } = {}) {
   more.textContent = `再显示 ${Math.max(0, Math.min(ROSTER_PAGE_SIZE, matches.length - roster.limit))} 位射手`;
   $('rosterCount').textContent = `已展示 ${Math.min(matches.length, roster.limit)} / ${matches.length} 位射手`;
   $('rosterEmpty').hidden = matches.length !== 0;
+  $('rosterGroupTitle').textContent = filtered ? '筛选结果' : '热门球星';
+  $('rosterGroupNote').textContent = filtered ? '' : '全明星精选 · 非人气榜';
   $('rosterEras').querySelectorAll('button').forEach(button =>
     button.setAttribute('aria-pressed', String(button.dataset.era === roster.era)));
   if (newFocusIndex >= 0) grid.children[newFocusIndex]?.focus();
@@ -278,7 +294,7 @@ $('shooterGrid').addEventListener('click', (event) => {
   unlockAudio();
   sfx.click();
   app.shooter = s;
-  world.arms.setShooter(s);
+  world.arms.setShooter(withPeakLook(s));
   if (app.mode === 'practice') startPractice();
   else openMoney();
 });
@@ -292,6 +308,10 @@ $('rosterSearch').addEventListener('compositionend', () => {
   renderRoster();
 });
 $('rosterChampions').addEventListener('change', () => {
+  roster.limit = ROSTER_PAGE_SIZE;
+  renderRoster();
+});
+$('rosterStyle').addEventListener('change', () => {
   roster.limit = ROSTER_PAGE_SIZE;
   renderRoster();
 });
@@ -320,7 +340,26 @@ function openMoney() {
   app.screen = 'money';
   const s = app.shooter;
   app.moneyRack = s.hotSpot;
-  $('moneyPlayer').innerHTML = `<img alt="" src="${jerseyImg(s)}" /><div class="t"><b>${s.nameCn}</b><span>${s.trait.name}：${s.trait.desc}</span></div>`;
+  const p = peakProfile(s);
+  $('moneyPlayer').innerHTML = `<div class="player-kit"><img alt="" src="${jerseyImg(s, false)}" />${teamMark(s)}</div><div class="t">
+    <b>${s.nameCn}</b><span class="money-edition">${p?.season || ''} ${p?.team || s.team} · #${p?.number || s.number}</span>
+    ${p ? `<span>${p.uniform}</span>` : ''}<span>${s.trait.name}：${s.trait.desc}</span></div>`;
+  const references = $('moneyReferences');
+  references.hidden = !p?.refs?.length;
+  references.open = false;
+  const links = $('peakSourceList');
+  links.replaceChildren();
+  for (const ref of p?.refs || []) {
+    if (!ref.url.startsWith('https://')) continue;
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = ref.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = ref.label;
+    item.append(link);
+    links.append(item);
+  }
   drawMoneyCourt();
   show('money');
 }
@@ -366,7 +405,7 @@ function startContest() {
   stopGame();
   const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
   const rng = makeRng(seed);
-  const others = pickContestOpponents(SHOOTERS, app.shooter.id, rng);
+  const others = pickContestOpponents(catalog, app.shooter.id, rng);
   const field = [{ id: app.shooter.id, me: true }, ...others.map(s => ({ id: s.id, me: false }))];
   field.forEach((f) => {
     if (!f.me) f.r1 = simulateRound(cpuShooter(getShooter(f.id), settings.difficulty), rng).score;
@@ -377,9 +416,10 @@ function startContest() {
 
 function entryRow(entry, score, opts = {}) {
   const s = getShooter(entry.id);
+  const p = peakProfile(s);
   const cls = [entry.me ? 'me' : '', opts.out ? 'out' : '', opts.cut ? 'cut' : '', opts.winner ? 'winner' : ''].join(' ');
   const sc = score === null || score === undefined ? `<span class="sc wait">${opts.waitText || '待出场'}</span>` : `<span class="sc">${score}</span>`;
-  return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><span class="board-player-art">${portraitMarkup(s, opts.winner ? 'made' : 'ready')}${teamMark(s)}</span><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${s.nameEn}</span></span>${sc}</li>`;
+  return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><span class="board-player-art">${portraitMarkup(s, opts.winner ? 'made' : 'ready')}${teamMark(s)}</span><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${p ? p.season + ' · ' + p.team : s.nameEn}</span></span>${sc}</li>`;
 }
 
 let boardAction = null;

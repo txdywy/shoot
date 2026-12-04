@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=12" />
+  <link rel="stylesheet" href="css/style.css?v=13" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -92,17 +92,25 @@
       <h2 id="selectTitle">选择你的射手</h2>
     </div>
     <div class="roster-controls">
-      <label class="roster-label" for="rosterSearch">射手档案 · 1986–2026</label>
-      <input type="search" id="rosterSearch" placeholder="搜球员，例如 佩贾、Hornacek" autocomplete="off" maxlength="80" />
-      <div class="roster-filters" id="rosterEras" role="group" aria-label="年代">
-        <button type="button" data-era="all" aria-pressed="true">全部年代</button>
-        <button type="button" data-era="classic" aria-pressed="false">80–90 年代</button>
-        <button type="button" data-era="2000s" aria-pressed="false">2000 年代</button>
-        <button type="button" data-era="2010s" aria-pressed="false">2010 年代</button>
-        <button type="button" data-era="2020s" aria-pressed="false">2020 年代</button>
-      </div>
-      <div class="roster-meta"><div id="rosterCount" role="status"></div><label class="roster-champions"><input type="checkbox" id="rosterChampions" /> 只看大赛冠军</label></div>
+      <label class="roster-label" for="rosterSearch">全明星球员档案</label>
+      <input type="search" id="rosterSearch" placeholder="搜姓名、球队或赛季" autocomplete="off" maxlength="80" />
+      <div class="roster-meta"><div id="rosterCount" role="status"></div><span class="roster-collection">巅峰 / 代表赛季</span></div>
+      <details id="rosterFilters" class="roster-disclosure">
+        <summary>按年代或特色找球星</summary>
+        <div class="roster-filters" id="rosterEras" role="group" aria-label="年代">
+          <button type="button" data-era="all" aria-pressed="true">全部年代</button>
+          <button type="button" data-era="classic" aria-pressed="false">80–90 年代</button>
+          <button type="button" data-era="2000s" aria-pressed="false">2000 年代</button>
+          <button type="button" data-era="2010s" aria-pressed="false">2010 年代</button>
+          <button type="button" data-era="2020s" aria-pressed="false">2020 年代</button>
+        </div>
+        <div class="roster-types">
+          <label class="roster-champions"><input type="checkbox" id="rosterChampions" /> 只看大赛冠军</label>
+          <label for="rosterStyle">手感 <select id="rosterStyle"><option value="all">全部</option><option value="left">左手</option><option value="quick">快出手</option><option value="corner">底角顺手</option><option value="deep">超远型</option></select></label>
+        </div>
+      </details>
     </div>
+    <div class="roster-section"><h3 id="rosterGroupTitle">热门球星</h3><span id="rosterGroupNote">优先展示代表球星</span></div>
     <div id="shooterGrid" class="shooter-grid"></div>
     <p id="rosterEmpty" class="roster-empty" hidden>没找到这位射手，试试别名或切换年代。</p>
     <button type="button" id="rosterMore" class="btn roster-more" hidden>显示更多射手</button>
@@ -119,6 +127,7 @@
       <div class="money-player" id="moneyPlayer"></div>
       <svg id="moneyCourt" class="money-court" viewBox="-90 -12 180 112"></svg>
       <p class="hint" id="moneyHint"></p>
+      <details id="moneyReferences" class="profile-references" hidden><summary>赛季与造型参考</summary><ul id="peakSourceList"></ul></details>
     </div>
   </section>
 
@@ -236,6 +245,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=15"></script>
+  <script type="module" src="js/main.js?v=16"></script>
 </body>
 </html>
