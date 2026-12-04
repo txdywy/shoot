@@ -3,7 +3,7 @@ export default {
     season: '1992–93', team: '新泽西篮网', teamCode: 'NJN', number: '3',
     colors: ['#2256a3', '#f5f4f3', '#d03840'], jersey: 'road',
     uniform: '1992–93 实色蓝客场，白边红字的 NETS 字标和 3 号；不是更早一季的渐染蓝，不用布鲁克林标志。',
-    face: {skin:'#e2aa88',head:'long',hair:'side',hairColor:'#39261f',beard:'none',band:'none',brows:'heavy',nose:'long',detail:'短深棕发从额角斜梳，右侧额角略高；眉眼深、鼻梁直，干净下巴。'},
+    face: {skin:'#edb99d',head:'long',hair:'side',hairColor:'#39261f',beard:'none',band:'none',brows:'heavy',nose:'long',detail:'短深棕发从额角斜梳，右侧额角略高；眉眼深、鼻梁直，干净下巴。'},
     refs: [
       {url:'https://www.gettyimages.com.br/detail/foto-jornal%C3%ADstica/drazen-petrovic-of-the-new-jersey-nets-looks-on-foto-jornal%C3%ADstica/669454180',label:'NBAE／Getty，1993 对活塞近景'},
       {url:'https://www.lagiornatatipo.it/drazen-petrovic-il-primo-uomo-sulla-luna/',label:'历史特写内的蓝色篮网 3 号比赛照'},
@@ -14,7 +14,7 @@ export default {
     season: '2005–06', team: '菲尼克斯太阳', teamCode: 'PHX', number: '13',
     colors: ['#4d266e', '#f2eef0', '#f27d27'], jersey: 'road',
     uniform: '紫色客场 PHOENIX 13 号，白／银字与橙色侧片；这套不是 1990 年代胸前放射太阳。',
-    face: {skin:'#e4ad8e',head:'long',hair:'long',hairColor:'#604638',beard:'none',band:'none',brows:'straight',nose:'long',detail:'MVP 年的中长棕发自然分缝，发梢落过耳下，比赛中向两侧甩开；长窄脸、尖下巴。'},
+    face: {skin:'#edc0a5',head:'long',hair:'long',hairColor:'#604638',beard:'none',band:'none',brows:'straight',nose:'long',detail:'MVP 年的中长棕发自然分缝，发梢落过耳下，比赛中向两侧甩开；长窄脸、尖下巴。'},
     refs: [
       {url:'https://www.gettyimages.co.uk/detail/news-photo/steve-nash-of-the-phoenix-suns-poses-for-a-portrait-during-news-photo/56873918',label:'NBAE／Getty，2006 全明星期间肖像'},
       {url:'https://photostore.nba.com/featured/10-steve-nash-barry-gossage.html',label:'NBA 官方照片档案，2005-10-03 赛季媒体日肖像'},
@@ -25,7 +25,7 @@ export default {
     season: '2014–15', team: '亚特兰大老鹰', teamCode: 'ATL', number: '26',
     colors: ['#faf9f5', '#142547', '#c63540'], jersey: 'home',
     uniform: '2015 季后赛白色主场，深海军蓝与红色饰边、HAWKS 字标；避免 2015–16 才换上的荧光黄绿。',
-    face: {skin:'#e4ac89',head:'long',hair:'part',hairColor:'#684f37',beard:'none',band:'none',brows:'straight',nose:'long',detail:'棕色短发向侧后梳、额角略高，面部细长，突出的直鼻梁和收窄下颌。'},
+    face: {skin:'#f0c3a6',head:'long',hair:'part',hairColor:'#684f37',beard:'none',band:'none',brows:'straight',nose:'long',detail:'棕色短发向侧后梳、额角略高，面部细长，突出的直鼻梁和收窄下颌。'},
     refs: [
       {url:'https://atlantahawkspr.wordpress.com/wp-content/uploads/2015/05/hawks-conf-finals-guide.pdf#page=11',label:'2015 老鹰季后赛媒体手册，26 号及赛季肖像'},
       {url:'https://www.nba.com/hawks/kyle-korver-added-nba-eastern-conference-all-star-squad',label:'老鹰官方 2015 全明星入选稿'}
@@ -35,7 +35,7 @@ export default {
     season: '2015–16', team: '洛杉矶快船', teamCode: 'LAC', number: '4',
     colors: ['#fbfafa', '#1b181c', '#d82d3b'], jersey: 'home',
     uniform: '2015–16 白色主场，采用当季新黑色 CLIPPERS 字标，下有红蓝双弧；不可画成前一代草写 Clippers 或后来的费城球衣。',
-    face: {skin:'#e0a989',head:'square',hair:'fade',hairColor:'#4a3228',beard:'stubble',band:'none',brows:'heavy',nose:'medium',detail:'两侧剪短，顶上深棕发往侧上梳，眉较深，方下颌；胡须只留很淡短茬，不用后期浓胡。'},
+    face: {skin:'#ebbea3',head:'square',hair:'fade',hairColor:'#4a3228',beard:'stubble',band:'none',brows:'heavy',nose:'medium',detail:'两侧剪短，顶上深棕发往侧上梳，眉较深，方下颌；胡须只留很淡短茬，不用后期浓胡。'},
     refs: [
       {url:'https://www.nba.com/clippers/photos-clippers-vs-trailblazers-game-two-2016',label:'快船官方 2016-04-20 季后赛现场图集'},
       {url:'https://www.sportslogos.net/logos/view/23618312016/Los-Angeles-Clippers-Logo/2016/Jersey-Logo',label:'白色主场球衣新字标参考'}

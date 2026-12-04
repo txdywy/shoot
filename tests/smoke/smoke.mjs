@@ -438,12 +438,16 @@ async function resultStory() {
   assert.equal(await page.locator('.shooter-card').count(), 1);
   assert.equal(await page.locator('.shooter-card[data-shooter="hornacek"] .team-mark').count(), 1);
   assert.match(await page.locator('.shooter-card .shooter-years').innerText(), /1998.*2000/);
+  assert.equal(await page.locator('.shooter-card [data-complexion]').getAttribute('fill'), '#f1cbb3');
+  assert.equal(await page.locator('.shooter-card [data-sclera]').count(), 2);
   await page.locator('#rosterEras [data-era="2000s"]').click();
   await search.fill('斯杜加科维奇');
   const peja = page.locator('.shooter-card[data-shooter="peja"]');
   assert.equal(await page.locator('.shooter-card').count(), 1);
   assert.match(await peja.locator('.shooter-years').innerText(), /2002.*2003/);
   assert.equal(await peja.locator('.shooter-portrait svg').count(), 1);
+  assert.equal(await peja.locator('[data-complexion]').getAttribute('fill'), '#efc1a7');
+  assert.equal(await peja.locator('[data-iris]').count(), 2);
   assert.ok(await page.locator('#select').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.screenshot({ path: path.join(out, 'historical-roster-phone.png'), animations: 'disabled' });
   await peja.click();

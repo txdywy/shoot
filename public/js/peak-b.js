@@ -3,13 +3,13 @@ export const PEAK_B = {
   peja: {
     season:'2003–04',team:'萨克拉门托国王',teamCode:'SAC',number:'16',colors:['#47247a','#c3c3c8','#ffffff'],jersey:'road',
     uniform:'紫色 V 领客场版，黑银白窄边，长弧形 SACRAMENTO 字样与白色 16。选 2003–04 联赛代表赛季，不是第二次夺冠的赛季。',
-    face:{skin:'#c58d6c',head:'long',hair:'crop',hairColor:'#31231f',beard:'stubble',band:'none',brows:'heavy',nose:'long',detail:'短深棕发在前额向一侧梳，深眉、长鼻、小下巴；当季比赛照用窄上唇与下巴胡茬，不照搬未明确拍摄年份的浓须棚拍照。'},
+    face:{skin:'#efc1a7',head:'long',hair:'crop',hairColor:'#31231f',beard:'stubble',band:'none',brows:'heavy',nose:'long',detail:'短深棕发在前额向一侧梳，深眉、长鼻、小下巴；当季比赛照用窄上唇与下巴胡茬，不照搬未明确拍摄年份的浓须棚拍照。', hairPath:'M20 34Q18 24 21 16Q24 10 34 10Q43 8 51 12Q59 15 60 23L60 33L56 32L53 24Q46 24 39 19L29 21L25 26L24 33Z'},
     refs:[{url:'https://www.sportingnews.com/ar/sacramento-kings/news/peja-stojakovic-sacramento-kings-nba-2003-2004/e6vzw2n2kihv1lcs3f85wcdoo',label:'2003–04 历史专题及球衣/比赛照；已看照片'}, {url:'https://www.nba.com/kings/gallery/numbers-peja-stojakovic',label:'国王官方 16 号和同款紫衣棚拍；棚拍日期未确认'},nba],
   },
   hornacek: {
     season:'1997–98',team:'犹他爵士',teamCode:'UTA',number:'14',colors:['#4b2873','#75aeb7','#f4eef9'],jersey:'road',
     uniform:'紫底落基山剪影、蓝绿山脚和 JAZZ 胸字；紫/蓝绿细领边，白色 14。',
-    face:{skin:'#bf9475',head:'long',hair:'part',hairColor:'#463127',beard:'none',band:'none',brows:'straight',nose:'long',detail:'深棕短发明确侧分，前额两侧发际略退，鼻梁长、瘦削脸，干净剃须。'},
+    face:{skin:'#f1cbb3',head:'long',hair:'part',hairColor:'#463127',beard:'none',band:'none',brows:'straight',nose:'long',detail:'深棕短发明确侧分，前额两侧发际略退，鼻梁长、瘦削脸，干净剃须。'},
     refs:[{url:'https://www.nba.com/suns/blog/jordan-or-lebron-jeff-hornacek-weighs',label:'NBA 太阳官网档案照：紫色爵士山景 14 号与侧分；已看照片，同套版式'}, {url:'https://ak-static-int.nba.com/wp-content/uploads/sites/3/2016/10/2016-17-Media-Guide-Jazz.pdf#page=325',label:'爵士媒体指南，退役 14 号与时期'},nba],
   },
   ellis: {
@@ -27,7 +27,7 @@ export const PEAK_B = {
   price: {
     season:'1992–93',team:'克利夫兰骑士',teamCode:'CLE',number:'25',colors:['#1e3c84','#f45c34','#ffffff'],jersey:'road',
     uniform:'蓝底客场、红橙与白双窄边，胸前 CLEVELAND 字号和红橙白边的 25；不是后来的黑底闪电款。',
-    face:{skin:'#c58c70',head:'square',hair:'wave',hairColor:'#694a2f',beard:'none',band:'none',brows:'straight',nose:'medium',detail:'栗棕蓬松短发在额前卷起，眉间较平、方下颌。'},
+    face:{skin:'#edbfa9',head:'square',hair:'wave',hairColor:'#694a2f',beard:'none',band:'none',brows:'straight',nose:'medium',detail:'栗棕蓬松短发在额前卷起，眉间较平、方下颌。'},
     refs:[{url:'https://sportiva.shueisha.co.jp/clm/otherballgame/basketball/2025/01/07/nba/',label:'已看骑士时期彩照，清楚见棕发、蓝衣和 25；照片日期未明示'}, {url:'https://www.nba.com/cavaliers/photogallery/wall-of-honor-inductees-190919',label:'骑士官方名人墙照片'},nba],
   },
   rice: {
@@ -39,13 +39,13 @@ export const PEAK_B = {
   legler: {
     season:'1995–96',team:'华盛顿子弹',teamCode:'WSB',number:'23',colors:['#f5f0e5','#2252a2','#e54648'],jersey:'home',
     uniform:'当时仍称 Bullets。白底主场、蓝红双窄边、原年代 Bullets 胸字和蓝色红边 23，不使用后来奇才的金铜配色。',
-    face:{skin:'#c79677',head:'square',hair:'wave',hairColor:'#967747',beard:'none',band:'none',brows:'straight',nose:'medium',detail:'短而蓬的浅棕金发，额前卷浪，太阳穴短，侧脸鼻梁挺；同期面部清楚度一般。'},
+    face:{skin:'#edc3ab',head:'square',hair:'wave',hairColor:'#967747',beard:'none',band:'none',brows:'straight',nose:'medium',detail:'短而蓬的浅棕金发，额前卷浪，太阳穴短，侧脸鼻梁挺；同期面部清楚度一般。'},
     refs:[{url:'https://www.gettyimages.com.au/detail/news-photo/tim-legler-of-the-washington-bullets-holds-the-trophy-10-news-photo/51975166',label:'1996-02-10 AFP/Paul K. Buck 夺冠照片索引；红色客场对应另一个版本'}, {url:'https://www.ebay.com/itm/284874121606',label:'已看 Topps 纪念卡内同期比赛图，白衣 23 和浅色短发；二手刊载，不作授权依据'},nba],
   },
   kerr: {
     season:'1996–97',team:'芝加哥公牛',teamCode:'CHI',number:'25',colors:['#f5f1e9','#c21e3d','#1d1b1e'],jersey:'home',
     uniform:'白色主场配红黑窄边，BULLS 红字黑边和红色 25；不使用当代公牛或勇士教练形象。',
-    face:{skin:'#cd9b77',head:'long',hair:'wave',hairColor:'#b29560',beard:'none',band:'none',brows:'arched',nose:'medium',detail:'明显浅金棕短发，额前不规则浪峰，两侧较短，清爽无须。'},
+    face:{skin:'#f1c9ae',head:'long',hair:'wave',hairColor:'#b29560',beard:'none',band:'none',brows:'arched',nose:'medium',detail:'明显浅金棕短发，额前不规则浪峰，两侧较短，清爽无须。'},
     refs:[{url:'https://www.cbssports.com/nba/news/steve-kerrs-game-worn-shorts-from-1997-nba-finals-hit-auction-block/',label:'CBS 1997 专题 Getty 档案照，已看白衣 25 和浅色波浪发'},nba],
   },
   lenard: {
@@ -63,7 +63,7 @@ export const PEAK_B = {
   kapono: {
     season:'2007–08',team:'多伦多猛龙',teamCode:'TOR',number:'24',colors:['#f5f3ee','#be273f','#222026'],jersey:'home',
     uniform:'白色主场，红黑 RAPTORS 和号码、红色腋下拼条；与 2008 夺冠仪式穿的红色客场版是同套年代。',
-    face:{skin:'#c09173',head:'long',hair:'crop',hairColor:'#3b2d24',beard:'stubble',band:'none',brows:'arched',nose:'long',detail:'厚而短的深棕前发，眉稍拱，窄下颌留一圈淡胡茬。'},
+    face:{skin:'#e9bba2',head:'long',hair:'crop',hairColor:'#3b2d24',beard:'stubble',band:'none',brows:'arched',nose:'long',detail:'厚而短的深棕前发，眉稍拱，窄下颌留一圈淡胡茬。'},
     refs:[{url:'https://www.inquirer.com/sports/photo/jason-kapono-20090609.html',label:'已看 AP/报纸猛龙时期球衣 24 号和短发；照片用于辨认可见特征，文章日期晚于冠军赛季'}, {url:'https://www.afpbb.com/articles/-/2352020',label:'2008 AFP 夺冠当日照片组'},nba],
   },
   cook: {

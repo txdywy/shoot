@@ -1,4 +1,5 @@
 import { peakProfile } from './peak-profile.js';
+import { eyeDrawingFor } from './face-models.js';
 
 // Same proportions across the set, but facial structure and styling are taken
 // from each chosen season's individually documented reference, not from palette families.
@@ -50,6 +51,40 @@ const line = (d, color, width = 1.6) => `<path d="${d}" fill="none" stroke="${co
 const dot = (x, y, r, color) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>`;
 const ink = '#2c2026';
 const moods = new Set(['ready', 'made', 'miss', 'hot']);
+const readyMouth = {
+  curry: 'M33.5 51.5q5.4 4.5 13.5-.3', peja: 'M33.5 52.4q4.8-.4 8.3 .2l4.7-.5',
+  hornacek: 'M34 53.3q4.5-2.2 11.8 .2', jordan: 'M33 52q5.7 .9 14-.4',
+  kobe: 'M34 52q5.8 2 11.3-1.7', bird:'M32.5 52q4.3 3.5 13.6-.2',
+  dirk:'M33 51.3q4.8 4 13.6 .1', lebron:'M33.8 52.4q6.7-1.1 12.2 .4',
+  durant:'M34 52.2q5.8 1 12.2-.3', harden:'M33.4 50.8q6.4 3.2 13.1 0',
+  miller:'M34.3 52.1q4.8 3.6 12.1-.5', nash:'M33.3 51.8q6.2 4.5 13.2-.4',
+};
+
+// The eyes stay readable in a 32px scoreboard badge. Outer corners, sclera,
+// iris outline, pupils and highlights are separate shapes, not enlarged dots.
+export function portraitEyes(id, mood, ink, browInk) {
+  const [space, y, width, aperture, tilt, iris, irisSize] = eyeDrawingFor(id);
+  const soft = mood === 'made' ? 1.04 : mood === 'miss' ? .89 : 1;
+  const h = +(aperture * soft).toFixed(3);
+  const open = Math.min(irisSize * 1.07, h * .8);
+  return [-1, 1].map(side => {
+    const w = +(width * (side < 0 ? .985 : 1.015)).toFixed(3);
+    const x = +(40 + side * space).toFixed(2);
+    const look = -tilt * .045 + (mood === 'miss' ? .32 : 0);
+    const angle = side * tilt;
+    const specular = mood === 'hot' ? '#fff0b0' : '#fffaf4';
+    const pupil = mood === 'hot' ? open * .61 : open * .66;
+    const path = `M${-w},0 C${(-w*.78).toFixed(2)},${(-h*1.32).toFixed(2)} ${(w*.52).toFixed(2)},${(-h*1.68).toFixed(2)} ${w},-.25 C${(w*.53).toFixed(2)},${(h*1.02).toFixed(2)} ${(-w*.56).toFixed(2)},${(h*1.1).toFixed(2)} ${-w},0 Z`;
+    const lid = `M${-w},0 C${(-w*.78).toFixed(2)},${(-h*1.32).toFixed(2)} ${(w*.52).toFixed(2)},${(-h*1.68).toFixed(2)} ${w},-.25`;
+    return `<g data-eye="${side < 0 ? 'left' : 'right'}" transform="translate(${x} ${y}) rotate(${angle})">
+      <path data-sclera d="${path}" fill="#fff6ed" stroke="${browInk}" stroke-opacity=".52" stroke-width=".68" stroke-linejoin="round"/>
+      <circle data-iris cx="${look.toFixed(2)}" cy="-.5" r="${open.toFixed(2)}" fill="${iris}"/>
+      ${dot(+look.toFixed(2), -.59, +pupil.toFixed(2), '#211e27')}
+      ${dot(+(look-.88).toFixed(2), -1.52, .92, specular)}${dot(+(look+.85).toFixed(2), .48, .32, '#ffe0c1')}
+      ${line(lid, browInk, 1.08)}
+    </g>`;
+  }).join('');
+}
 
 export function portraitMarkup(shooter, mood = 'ready') {
   const p = peakProfile(shooter);
@@ -61,12 +96,14 @@ export function portraitMarkup(shooter, mood = 'ready') {
   const jersey = hex(j, hex(shooter?.colors?.base, '#24476d'));
   const accent = hex(a, hex(shooter?.colors?.accent, '#efbb63'));
   const text = hex(t, hex(shooter?.colors?.text, '#fff5dd'));
-  const shadow = mix(skin, [59, 24, 27], .26);
-  const sun = mix(skin, [254, 213, 168], .44);
-  const lip = mix(skin, [125, 42, 57], .42);
+  const shadow = mix(skin, [105, 68, 82], .18);
+  const sun = mix(skin, [255, 231, 207], .46);
+  const lip = mix(skin, [138, 62, 80], .32);
   const strand = mix(hairInk, [218, 147, 99], .28);
   const body = svgPath(face.jawPath, choose(JAW, face.head, JAW.oval));
   const cut = svgPath(face.hairPath, choose(HAIR, face.hair, ''));
+  const peja = shooter?.id === 'peja';
+  const hornacek = shooter?.id === 'hornacek';
   const detail = String(face.detail || '').toLowerCase();
   const hairTrace = !cut ? line('M26 25q8-11 19-10', sun, 1.5)
     : /braid|辫/u.test(face.hair || '') ? line('M25 24q3-10 9-11m-3 12q3-10 9-12m-2 12q3-10 9-11m-1 11q5-6 8-6', strand, 1.1)
@@ -80,41 +117,47 @@ export function portraitMarkup(shooter, mood = 'ready') {
   const happy = kind === 'made';
   const hot = kind === 'hot';
   const sad = kind === 'miss';
-  const eyebrow = sad ? 'M26 36q6-2 10-6m8 0q5 4 10 6' : hot ? 'M26 33l11 3m6 0 11-3' : choose(BROWS, face.brows, BROWS.arched);
-  const narrow = /small|narrow|hooded|眯|窄|细眼/u.test(detail);
-  const eyeSize = face.head === 'round' ? 1.9 : narrow ? 1.35 : 1.65;
-  const eyes = happy ? line('M27 39q4-4 8 0m10 0q4-4 8 0', ink, 2) :
-    dot(32, 39, eyeSize, ink) + dot(48.2, 39, eyeSize, ink) + dot(32.45, 38.5, .38, '#fff4df') + dot(48.65, 38.5, .38, '#fff4df');
+  const eyebrow = sad ? 'M25 34q7-1 12-6m6 0q5 5 12 6' : hot ? 'M25 30l12 3m6 0 12-3'
+    : hornacek ? 'M25 33q5-2 11 0m8 0q4-2 11 0'
+      : peja ? 'M25 32q5-3 12-.3m6 0q6-3 12 .3' : choose(BROWS, face.brows, BROWS.arched);
+  const eyes = portraitEyes(shooter?.id, kind, ink, mix(hairInk, [46, 37, 42], .58));
+  const quietEyebrow = !sad && !hot && !peja && !hornacek;
   const gap = /gap|门牙|齿缝/u.test(detail);
   const mouth = happy || hot ? shape('M32 50Q39 53 49 49Q46 58 40 58Q34 58 32 50Z', ink) +
     shape('M34 51Q39 53 47 51L45 54Q40 56 36 54Z', '#fff2dd') +
     (gap ? line('M40 53v1.4', ink, .9) : '')
-    : line(sad ? 'M34 55q5-5 12-1' : 'M34 52q5 3 12-.6', lip, 1.55);
+    : line(sad ? 'M34 55q5-5 12-1' : choose(readyMouth, shooter?.id, 'M34 52q5 3 12-.6'), lip, 1.55);
   const cheeks = /freckle|雀斑/u.test(detail)
     ? dot(28, 45, .6, lip) + dot(30, 46.8, .5, lip) + dot(50.5, 45, .55, lip) + dot(53, 46.6, .55, lip) : '';
   const ear = /earring|耳环|耳钉|耳饰/u.test(detail) ? dot(60.3, 44, 1.45, '#ffe6b3') : '';
   const crease = /cheek|颧骨|颊骨|锋利/u.test(detail) ? line('M25 46l4 2m22 0 4-2', shadow, 1.1) : '';
+  const nose = hornacek ? 'M40 40l-2.75 6.4q-.4 2.05 2.1 2.4l2.2-.1'
+    : peja ? 'M40 40l-2.0 5.8-1.1 1.35q2.6 1.9 5.1 .1' : choose(NOSES, face.nose, NOSES.medium);
+  const bounceBlush = happy ? mix(skin, [223, 110, 125], .27) : mix(skin, [207, 127, 130], .15);
   const logoTone = mix(jersey, [11, 20, 47], .5);
   const ep = /80|19[89]/.test(p?.season || '') ? 2.5 : 1.25;
   const detailEffects = hot ? shape('M10 51l4-10 1 5 5-2-3 6 2 6-4-3-3 4zm54-15 3-8 2 4 4-2-3 6 2 5-5-3-3 4Z', '#ffb755')
     : happy ? shape('m13 29 2-5 2 5 5 2-5 2-2 5-2-5-5-2zm55 12 1.5-4 1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5z', '#ffd984') : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" aria-hidden="true" focusable="false" data-portrait-mood="${kind}">
-    <rect x="1" y="2" width="78" height="76" rx="16" fill="${logoTone}"/>
-    <path d="M3 48Q35 73 76 44V73Q76 77 71 77H10Q3 77 3 70Z" fill="${jersey}" opacity=".23"/>
-    <circle cx="40" cy="36" r="29" fill="none" stroke="${accent}" opacity=".5"/>
+    <rect x="1" y="1" width="78" height="78" rx="17" fill="${logoTone}"/>
+    <path d="M3 50Q40 78 77 44V73Q76 78 70 78H10Q3 78 3 70Z" fill="${jersey}" opacity=".29"/>
+    <path d="M10 49Q4 19 29 9Q55-3 71 20Q77 30 70 49" fill="none" stroke="${accent}" opacity=".37" stroke-width="1.05"/>
+    ${dot(13, 19, 1.25, accent)}${dot(69, 23, .95, accent)}
     ${detailEffects}${backHair}
     <path d="M12 78l3-8q4-5 15-8l4-6h12l4 6q10 2 15 8l3 8z" fill="${jersey}" stroke="${accent}" stroke-width=".8"/>
     ${line('M15 76q5-10 16-12m18 0q10 2 16 12', accent, ep)}
     ${shape('M33 56h14l2 9q-9 9-18 0Z', shadow)}${line('M31 66q9 8 18 0', accent, 2)}
     <text x="41" y="76.5" dominant-baseline="auto" text-anchor="middle" fill="${text}" font-size="6.1" font-family="system-ui,sans-serif" font-weight="900">${asNumber(p?.number || shooter?.number)}</text>
     <ellipse cx="21" cy="41" rx="3.6" ry="5.8" fill="${shadow}"/><ellipse cx="59" cy="41" rx="3.6" ry="5.8" fill="${shadow}"/>
-    <path d="${body}" fill="${skin}" stroke="${ink}" stroke-width="1.3"/>
+    <path data-complexion d="${body}" fill="${skin}" stroke="${ink}" stroke-width="1.55"/>
     ${shape('M55 29q5 9 2 18-2 13-13 17-5 2-7 0 12-4 14-18 2-11 0-16 1-2 4-1z', shadow)}
-    ${line('M25 30q2-9 10-12m-8 25q3-2 7-1m14 0q3-1 6 1', sun, 1.08)}
+    ${line('M25 30q2-9 10-12', sun, 1.25)}
+    <ellipse cx="29.4" cy="46.1" rx="3.9" ry="2.15" fill="${bounceBlush}"/><ellipse cx="50.9" cy="46.2" rx="3.7" ry="2.1" fill="${bounceBlush}"/>
+    ${line('M26.8 45.3q2-1.4 4.7-.5m17.5 0q2.5-1 4.3 .4', sun, .9)}
     ${cut ? shape(cut, hairInk) : ''}${hairTrace}
     ${band ? shape('M20 24q20-5 40 0l-1 6q-18-4-38 0Z', band) + line('M22 26q18-4 36 0', '#f8dfc4', .7) : ''}
     ${beard ? ('<g opacity="' + (face.beard === 'stubble' ? '.4' : '.94') + '">' + shape(beard, hairInk) + '</g>') : ''}
-    ${line(eyebrow, hairInk, face.brows === 'heavy' ? 2.2 : 1.65)}${eyes}
-    ${line(choose(NOSES, face.nose, NOSES.medium), shadow, 1.35)}${crease}${cheeks}${ear}${mouth}
+    <g transform="translate(0 ${quietEyebrow ? -2 : 0})">${line(eyebrow, hairInk, face.brows === 'heavy' ? 1.9 : 1.55)}</g>${eyes}
+    ${line(nose, mix(skin,[130,64,72],.35), 1.38)}${crease}${cheeks}${ear}${mouth}
   </svg>`;
 }
