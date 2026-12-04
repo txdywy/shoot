@@ -624,9 +624,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   position: absolute; z-index: 1; bottom: 86%; left: 50%; transform: translateX(-50%);
   width: var(--portrait-size); height: var(--portrait-size); pointer-events: none;
 }
-.hud-portrait svg { display: block; width: 100%; height: 100%; }
-.hud-portrait[data-mood=made] svg,.hud-portrait[data-mood=hot] svg { animation: portrait-pop .29s ease-out both; }
-.hud-portrait[data-mood=miss] svg { animation: portrait-wince .24s ease-out both; }
+.hud-portrait :is(svg,.photo-portrait) { display: block; width: 100%; height: 100%; }
+.hud-portrait[data-mood=made] :is(svg,.photo-portrait),.hud-portrait[data-mood=hot] :is(svg,.photo-portrait) { animation: portrait-pop .29s ease-out both; }
+.hud-portrait[data-mood=miss] :is(svg,.photo-portrait) { animation: portrait-wince .24s ease-out both; }
 @keyframes portrait-pop { 50% { transform: translateY(-6px) scale(1.07); } }
 @keyframes portrait-wince { 45% { transform: rotate(-7deg) translateY(3px); } }
 .aim-arc {
@@ -670,7 +670,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   .hud-jersey canvas { width: 62px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hud-portrait svg, .hud-time.low .value, .hud-streak.show::after, .hint-bar { animation: none !important; }
+  .hud-portrait :is(svg,.photo-portrait), .hud-time.low .value, .hud-streak.show::after, .hint-bar { animation: none !important; }
 }
 
 .audio-note { margin: 9px 0 0; font-size: 11px; color: var(--muted); }
@@ -708,7 +708,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .home-lineup { display: flex; justify-content: center; gap: clamp(6px,3vw,14px); margin: 0 0 11px; }
 .home-star { width: clamp(49px,16vw,68px); flex: none; font-size: 10px; color: #fff0d4; line-height: 1.4; }
 .home-star-art { padding: 2px; position: relative; margin-bottom: 1px; }
-.home-star-art > svg:first-child { display: block; width: 100%; border-radius: 14px; outline: 1px solid #ffffff36; }
+.home-star-art > :is(svg,.photo-portrait):first-child { display: block; width: 100%; border-radius: 14px; outline: 1px solid #ffffff36; }
 .home-star-art .team-mark { width: 24px; height: 24px; position: absolute; bottom: 0; right: -4px; filter: drop-shadow(0 2px 3px #0b112c); }
 .fan-note { color: #bdc8df; font-size: 11px; padding-left: 4px; }
 #select { background: radial-gradient(ellipse at 15% 0%, #233b70 0%, transparent 35%), linear-gradient(168deg,#141b36 3%,#0a1329 45%,#050a18); }
@@ -734,7 +734,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .shooter-honor { display: inline-block; background: #14223f; color: #dceaff; border: 1px solid #52617b; border-radius: 999px; font-size: 10px; font-weight: 800; padding: 3px 5px; text-align: center; }
 .shooter-honor.is-champion { background: #ffe2a2; border-color: #ffedb6; color: #34212e; }
 .shooter-portrait { position: relative; z-index: 1; width: min(74%,100px); align-self: center; justify-self: center; }
-.shooter-portrait > svg { display: block; width: 100%; }
+.shooter-portrait > :is(svg,.photo-portrait) { display: block; width: 100%; }
 .shooter-card .cn { font-size: clamp(12px,3.6vw,16px); line-height: 1.22; z-index: 1; }
 .shooter-card .en { font-size: 9px; letter-spacing: .04em; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
 .shooter-years { color: #ffe4ac; font-size: 10px; min-height: 12px; font-variant-numeric: tabular-nums; }
@@ -744,13 +744,13 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .shooter-card .bars { margin-top: 4px; }
 .shooter-card .bar { font-size: 10px; grid-template-columns: 27px 1fr; }
 .board-player-art { display: block; position: relative; width: 42px; }
-.board-player-art > svg:first-child { display: block; width: 100%; height: auto; }
+.board-player-art > :is(svg,.photo-portrait):first-child { display: block; width: 100%; height: auto; }
 .board-player-art .team-mark { position: absolute; width: 19px; height: 19px; right: -4px; bottom: -1px; filter: drop-shadow(0 1px 2px #07122d); }
 .board-list .nm { min-width: 0; overflow-wrap: anywhere; }
 .result-lineup { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .result-lineup[hidden] { display: none; }
 .player-ticket { display: grid; grid-template-columns: 32px minmax(0,1fr) 27px; align-items: center; gap: 6px; color: #fff2df; background: linear-gradient(110deg,#222839,#142644); border: 1px solid #4c536b; border-radius: 10px; padding: 4px 6px; text-align: left; flex: 1 1 135px; min-width: 0; }
-.ticket-portrait > svg, .ticket-mark > svg { width: 100%; display: block; }
+.ticket-portrait > :is(svg,.photo-portrait), .ticket-mark > svg { width: 100%; display: block; }
 .ticket-copy b, .ticket-copy small { display: block; min-width: 0; overflow-wrap: anywhere; }
 .ticket-copy b { font-size: 12px; }
 .ticket-copy small { margin-top: 2px; color: #cdd8ee; font-size: 9px; }
@@ -803,4 +803,24 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 /* Third-generation sticker art: larger eye lines are still legible at card size. */
 .shooter-portrait { width: min(82%,108px); }
-.shooter-portrait > svg { border-radius: 17%; }
+.shooter-portrait > :is(svg,.photo-portrait) { border-radius: 17%; }
+
+/* Photo-based original illustrations. No animated filters or redraw during a shot. */
+.photo-portrait {
+  display: block; position: relative; width: 100%; aspect-ratio: 1; border-radius: 19%;
+  overflow: hidden; isolation: isolate;
+  background: radial-gradient(ellipse at 50% 63%, color-mix(in srgb,var(--portrait-team) 55%,#607393), #151d34 88%);
+  box-shadow: inset 0 0 0 1px #d4def561;
+}
+.photo-portrait img {
+  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+}
+.photo-portrait:is([data-portrait-mood=made],[data-portrait-mood=hot]) {
+  box-shadow: inset 0 0 0 1px #ffe99dae;
+}
+.photo-portrait[data-portrait-mood=hot] {
+  background: radial-gradient(ellipse at 56% 67%, #9f513d, #2e2037 82%);
+}
+.photo-portrait[data-portrait-mood=miss] {
+  background: radial-gradient(ellipse at 50% 62%, #515b70, #191e32 87%);
+}

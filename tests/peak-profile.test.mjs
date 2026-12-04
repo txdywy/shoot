@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SHOOTERS } from '../public/js/shooters.js';
 import { PEAK_PROFILES } from '../public/js/peak-data.js';
 import { peakProfile, withPeakLook } from '../public/js/peak-profile.js';
-import { portraitMarkup } from '../public/js/portraits.js';
+import { portraitMarkup, fallbackPortraitMarkup } from '../public/js/portraits.js';
 import { popularRoster, rosterMatches } from '../public/js/selection.js';
 
 test('all 43 identities have edition-specific head, equipment, jersey and public provenance', () => {
@@ -43,7 +43,7 @@ test('documented era details override the legacy palette and survive mood change
   check('peja','2003–04','SAC','16');
   check('hornacek','1997–98','UTA','14');
   check('lenard','2003–04','DEN','1');
-  for (const mood of ['ready','made','miss','hot']) assert.ok(portraitMarkup({id:'curry'},mood).includes(curry.face.skin));
+  for (const mood of ['ready','made','miss','hot']) assert.ok(fallbackPortraitMarkup({id:'curry'},mood).includes(curry.face.skin));
 });
 test('the editorial shelf leads with popular icons but search still spans the full catalogue', () => {
   const catalog = popularRoster(SHOOTERS.map(s=>({...withPeakLook(s),peakSeason:peakProfile(s).season})));
