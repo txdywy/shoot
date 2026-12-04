@@ -6,6 +6,8 @@ import { SHOOTERS } from '../public/js/shooters.js';
 import { portraitMarkup } from '../public/js/portraits.js';
 import { photoPortraitAsset, photoPortraitReferences } from '../public/js/photo-portraits.js';
 
+const revised = new Set(['lebron', 'allen', 'lillard', 'richardson']);
+
 test('43 athletes have real-photo provenance and distinct, local, small transparent game portraits', () => {
   assert.equal(Object.keys(photoPortraitReferences).length, SHOOTERS.length);
   const seen = new Set();
@@ -13,7 +15,7 @@ test('43 athletes have real-photo provenance and distinct, local, small transpar
   for (const shooter of SHOOTERS) {
     assert.equal(new URL(photoPortraitReferences[shooter.id].url).protocol, 'https:');
     const url = photoPortraitAsset(shooter.id);
-    assert.equal(url, '/portraits/v1/' + shooter.id + '.webp');
+    assert.equal(url, `/portraits/${revised.has(shooter.id) ? 'v2' : 'v1'}/${shooter.id}.webp`);
     const data = readFileSync(new URL('../public' + url, import.meta.url));
     assert.match(data.subarray(0,16).toString('ascii'), /^RIFF....WEBPVP8X/s);
     assert.ok(data[20] & 0x10, shooter.id + ' alpha channel');
@@ -48,4 +50,14 @@ test('Curry has four photo-redrawn expressions, vivid game modes use no remote a
   assert.equal(photoPortraitAsset('__proto__'), '');
   assert.equal(photoPortraitAsset('../curry'), '');
   assert.equal(photoPortraitAsset('curry', '__proto__'), '/portraits/v1/curry.webp');
+});
+
+test('four portrait revisions have versioned files that differ from previous art', () => {
+  assert.equal(readdirSync(new URL('../public/portraits/v2/', import.meta.url)).length, 4);
+  for (const id of revised) {
+    const before = readFileSync(new URL(`../public/portraits/v1/${id}.webp`, import.meta.url));
+    const updated = readFileSync(new URL(`../public${photoPortraitAsset(id)}`, import.meta.url));
+    assert.ok(!updated.equals(before), id);
+    for (const mood of ['made', 'miss', 'hot']) assert.equal(photoPortraitAsset(id, mood), photoPortraitAsset(id));
+  }
 });

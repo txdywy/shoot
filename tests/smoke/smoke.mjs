@@ -431,6 +431,14 @@ async function resultStory() {
   await more.click();
   assert.equal(await page.locator('.shooter-card').count(), 24, 'initial lineup should be paged for mobile');
   const search = page.locator('#rosterSearch');
+  for (const [query, id] of [['LeBron', 'lebron'], ['Ray Allen', 'allen'], ['Lillard', 'lillard'], ['Quentin Richardson', 'richardson']]) {
+    await search.fill(query);
+    await page.locator(`[data-shooter="${id}"] .photo-portrait`).scrollIntoViewIfNeeded();
+    await page.waitForFunction(id => {
+      const image = document.querySelector(`[data-shooter="${id}"] .photo-portrait img`);
+      return image?.complete && image.naturalWidth === 160 && image.getAttribute('src') === `/portraits/v2/${id}.webp`;
+    }, id);
+  }
   await page.locator('#rosterFilters summary').click();
   await page.locator('#rosterChampions').check();
   await page.locator('#rosterEras [data-era="classic"]').click();

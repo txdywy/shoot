@@ -1,0 +1,2 @@
+# Four portrait redraw sources
+Original layered vector illustrations for the four roster cards revised in v2. The contact references are links in `public/js/photo-portraits.js`, not part of this repository or the served art. Rasterization uses the SVG canvas aspect ratio and produces transparent 160×160 WebP (quality 88). Keep the v1 files immutable; revised roster cards opt into v2 only. Fine shading and layering are baked into the WebP, not animated or run as GPU filters in gameplay.

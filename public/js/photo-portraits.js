@@ -9,8 +9,8 @@ const references = {
     "label": "人像底稿：2015 媒体日（相邻赛季），Noah Graham 摄"
   },
   "allen": {
-    "url": "https://www.nba.com/player/951",
-    "label": "人像底稿：NBA 官方本人正面档案；超音速赛季造型另外核实"
+    "url": "https://www.gettyimages.dk/detail/news-photo/ray-allen-of-the-seattle-supersonics-looks-on-against-the-news-photo/53200851",
+    "label": "人像底稿：Jeff Gross 摄，2005 年 1 月 25 日，雷·阿伦身穿西雅图 34 号"
   },
   "miller": {
     "url": "https://www.nba.com/pacers/reggie-recalls-his-eight-points-nine-seconds",
@@ -25,8 +25,8 @@ const references = {
     "label": "人像底稿：真人照片（肤色、五官及发型）"
   },
   "lillard": {
-    "url": "https://www.nba.com/player/203081",
-    "label": "人像底稿：NBA 官方本人正面档案；2018–19 开拓者造型另外核实"
+    "url": "https://photostore.nba.com/featured/15-damian-lillard-sam-forencich.html",
+    "label": "人像底稿：Sam Forencich 摄，2018 年 9 月 24 日开拓者媒体日"
   },
   "jordan": {
     "url": "https://www.sportskeeda.com/basketball/news-everybody-else-honda-civic-gilbert-arenas-claims-bugatti-michael-jordan-elite-athlete-era",
@@ -175,14 +175,15 @@ const references = {
 };
 
 export const photoPortraitReferences = Object.freeze(Object.assign(Object.create(null), references));
-const base = '/portraits/v1/';
+// Keep original URLs immutable for the other 39 players.
+const revised = new Set(['lebron', 'allen', 'lillard', 'richardson']);
 const curryReactions = Object.freeze({ made: 'curry-made', miss: 'curry-miss', hot: 'curry-focus' });
 const warmed = new Set();
 
 export function photoPortraitAsset(id, mood = 'ready') {
   if (typeof id !== 'string' || !Object.hasOwn(photoPortraitReferences, id)) return '';
   const name = id === 'curry' && Object.hasOwn(curryReactions, mood) ? curryReactions[mood] : id;
-  return base + name + '.webp';
+  return `/portraits/${revised.has(id) ? 'v2' : 'v1'}/${name}.webp`;
 }
 
 // Warm only the selected player's extra frames, never the whole roster.
