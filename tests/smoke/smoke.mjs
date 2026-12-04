@@ -344,7 +344,7 @@ async function run(viewport, label) {
   await page.waitForFunction(() => window.readAudioStatus().music === 'playing');
   assert.equal(await page.evaluate(() => window.readAudioStatus().effects), 'disabled');
   await page.click('[data-action="practice"]');
-  await page.locator('.shooter-card').nth(5).click();
+  await page.locator('.shooter-card[data-shooter="dirk"]').click();
   await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.kind === 'practice');
   await page.waitForTimeout(600);
   const t2 = await targetMs(page);
@@ -423,10 +423,15 @@ async function resultStory() {
   assert.equal(await page.locator('#homeLineup .home-star').count(), 4);
   await page.locator('#home [data-action="contest"]').click();
   assert.equal(await page.locator('.shooter-card').count(), 12);
+  assert.deepEqual(await page.locator('.shooter-card').evaluateAll(cards => cards.slice(0, 4).map(c => c.dataset.shooter)), ['curry', 'jordan', 'kobe', 'lebron']);
+  assert.equal(await page.locator('#rosterFilters').evaluate(el => el.open), false);
+  assert.match(await page.locator('.shooter-card[data-shooter="curry"] .shooter-edition').innerText(), /2015–16.*金州勇士.*#30/s);
+  await page.screenshot({ path: path.join(out, 'peak-popular-phone.png'), animations: 'disabled' });
   const more = page.locator('#rosterMore');
   await more.click();
   assert.equal(await page.locator('.shooter-card').count(), 24, 'initial lineup should be paged for mobile');
   const search = page.locator('#rosterSearch');
+  await page.locator('#rosterFilters summary').click();
   await page.locator('#rosterChampions').check();
   await page.locator('#rosterEras [data-era="classic"]').click();
   await search.fill('Hornacek');
@@ -443,6 +448,9 @@ async function resultStory() {
   await page.screenshot({ path: path.join(out, 'historical-roster-phone.png'), animations: 'disabled' });
   await peja.click();
   assert.equal(await page.evaluate(() => window.__shoot.app.shooter.id), 'peja');
+  assert.match(await page.locator('#moneyPlayer .money-edition').innerText(), /2003–04.*国王.*#16/);
+  await page.locator('#moneyReferences summary').click();
+  assert.ok(await page.locator('#peakSourceList a').count() >= 1);
   await page.locator('[data-action="money-go"]').click();
   await page.locator('#boardStart').click();
   await finish('qualifying', 27, 6);

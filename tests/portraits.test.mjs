@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHOOTERS } from '../public/js/shooters.js';
+import { peakProfile } from '../public/js/peak-profile.js';
 import { portraitMarkup } from '../public/js/portraits.js';
 
 const moods = ['ready', 'made', 'miss', 'hot'];
@@ -11,8 +12,9 @@ test('each playable star has a distinct portrait even with the same palette', ()
   assert.equal(new Set(samePalette).size, SHOOTERS.length);
   for (const shooter of SHOOTERS) {
     const portrait = portraitMarkup(shooter);
-    assert.ok(portrait.includes(`fill="${shooter.look.skin}"`), shooter.id);
-    assert.ok(portrait.includes(`fill="${shooter.colors.base}"`), shooter.id);
+    const version = peakProfile(shooter);
+    assert.ok(portrait.includes(`fill="${version.face.skin.toLowerCase()}"`), shooter.id);
+    assert.ok(portrait.includes(`fill="${version.colors[0].toLowerCase()}"`), shooter.id);
   }
 });
 

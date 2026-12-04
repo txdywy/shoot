@@ -1,8 +1,64 @@
+import { peakProfile, withPeakLook } from './peak-profile.js';
+
+function periodGraphics(ctx, p, accent) {
+  if (!p) return;
+  const year = Number.parseInt(p.season, 10);
+  const text = p.uniform;
+  ctx.save();
+  ctx.strokeStyle = accent;
+  ctx.fillStyle = accent;
+  if (/细条纹|竖条|直条纹|针条|细竖线|pinstripe/i.test(text) || p.teamCode === 'ORL' && year < 1998) {
+    ctx.globalAlpha = .30;
+    ctx.lineWidth = 1.5;
+    for (let x = 37; x < 175; x += 10) {
+      ctx.beginPath();
+      ctx.moveTo(x, 63);
+      ctx.lineTo(x - 1, 233);
+      ctx.stroke();
+    }
+  } else if (/Flo-Jo|斜向宽|斜金带/i.test(text)) {
+    ctx.globalAlpha = .72;
+    ctx.beginPath();
+    ctx.moveTo(19, 172); ctx.lineTo(177, 109); ctx.lineTo(184, 137); ctx.lineTo(21, 201);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p.teamCode === 'UTA' && year >= 1996 && year < 2004) {
+    ctx.globalAlpha = .43;
+    ctx.beginPath();
+    ctx.moveTo(20, 195); ctx.lineTo(60, 155); ctx.lineTo(91, 173); ctx.lineTo(124, 145); ctx.lineTo(179, 198);
+    ctx.lineTo(180, 219); ctx.lineTo(20, 221);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p.teamCode === 'POR') {
+    ctx.globalAlpha = .78;
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(24, 202); ctx.lineTo(176, 131); ctx.stroke();
+    ctx.strokeStyle = p.jersey === 'home' ? '#141318' : '#f5f1e8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(24, 209); ctx.lineTo(176, 138); ctx.stroke();
+  } else if (p.teamCode === 'MIN' && year < 2013) {
+    ctx.globalAlpha = .6;
+    for (const x of [26, 166]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 108); ctx.lineTo(x+9, 132); ctx.lineTo(x, 151); ctx.lineTo(x+9, 170); ctx.lineTo(x, 194);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  } else if (p.teamCode === 'OKC' || p.teamCode === 'MIA' || p.teamCode === 'LAL') {
+    ctx.globalAlpha = .64;
+    ctx.fillRect(32, 105, 3, 126);
+    ctx.fillRect(165, 105, 3, 126);
+  }
+  ctx.restore();
+}
+
 // 用 Canvas 画一件球衣背心（代表所选球员，不出现人物）
 export function drawJersey(canvas, shooter, { back = true } = {}) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
+  const p = peakProfile(shooter);
+  shooter = withPeakLook(shooter);
   const { base, accent, text } = shooter.colors;
   ctx.clearRect(0, 0, W, H);
   ctx.save();
@@ -43,6 +99,7 @@ export function drawJersey(canvas, shooter, { back = true } = {}) {
   for (let y = 0; y < 240; y += 6) {
     for (let x = (y / 6) % 2 ? 3 : 0; x < 200; x += 6) ctx.fillRect(x, y, 2, 2);
   }
+  periodGraphics(ctx, p, accent);
   // 侧边条
   ctx.fillStyle = accent;
   ctx.fillRect(24, 120, 7, 110);
@@ -81,7 +138,17 @@ export function drawJersey(canvas, shooter, { back = true } = {}) {
   } else {
     ctx.font = `900 ${shooter.team.length > 8 ? 17 : 22}px ${font}`;
     ctx.fillStyle = text;
-    ctx.fillText(shooter.team, 100, 82);
+    if (p?.teamCode === 'GSW' && Number.parseInt(p.season, 10) >= 2010) {
+      ctx.save();
+      ctx.translate(100, 73);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-15, 5); ctx.lineTo(15, 5); ctx.moveTo(-11, 11); ctx.lineTo(-11, -7);
+      ctx.moveTo(10, 11); ctx.lineTo(10, -7); ctx.moveTo(-15, 5); ctx.quadraticCurveTo(-12, -2, -11, -7);
+      ctx.quadraticCurveTo(0, 9, 10, -7); ctx.quadraticCurveTo(12, 1, 15, 5); ctx.stroke();
+      ctx.restore();
+    } else ctx.fillText(shooter.team, 100, 82);
     ctx.font = `900 64px ${font}`;
     ctx.lineWidth = 5;
     ctx.strokeStyle = accent === text ? base : accent;

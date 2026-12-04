@@ -34,14 +34,14 @@ test('team marks are decorative, self-contained, and do not interpolate team dat
   assert.doesNotMatch(JSON.stringify(mark), /untrusted|href|image|foreignobject/i);
 });
 
-test('historical portrait silhouettes differ, fallback is deterministic with varied features', () => {
+test('historical portrait silhouettes differ without inventing features for unknown players', () => {
   const curated = 'peja hornacek scott horry terry durant harden'.split(' ');
   const ready = id => portraitMarkup({ id });
   assert.equal(new Set(curated.map(ready)).size, curated.length);
   const future = Array.from({ length: 30 }, (_, n) => 'future-player-' + n);
   const art = future.map(ready);
   assert.deepEqual(future.map(ready), art);
-  assert.equal(new Set(art).size, future.length);
+  assert.equal(new Set(art).size, 1);
   art.forEach(frame => assert.notEqual(frame, ready('curry')));
 });
 
