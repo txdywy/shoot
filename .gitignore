@@ -1,3 +1,4 @@
 node_modules/
 tests/smoke/out/
 .DS_Store
+.wrangler/
