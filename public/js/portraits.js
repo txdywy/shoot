@@ -1,3 +1,4 @@
+import { photoPortraitAsset } from './photo-portraits.js';
 import { peakProfile } from './peak-profile.js';
 import { eyeDrawingFor } from './face-models.js';
 
@@ -86,7 +87,7 @@ export function portraitEyes(id, mood, ink, browInk) {
   }).join('');
 }
 
-export function portraitMarkup(shooter, mood = 'ready') {
+export function fallbackPortraitMarkup(shooter, mood = 'ready') {
   const p = peakProfile(shooter);
   const face = p?.face || {};
   const kind = moods.has(mood) ? mood : 'ready';
@@ -160,4 +161,15 @@ export function portraitMarkup(shooter, mood = 'ready') {
     <g transform="translate(0 ${quietEyebrow ? -2 : 0})">${line(eyebrow, hairInk, face.brows === 'heavy' ? 1.9 : 1.55)}</g>${eyes}
     ${line(nose, mix(skin,[130,64,72],.35), 1.38)}${crease}${cheeks}${ear}${mouth}
   </svg>`;
+}
+
+// Illustrated face files are allocated at build time, never fetched from the reference sites.
+export function portraitMarkup(shooter, mood = 'ready', { eager = false } = {}) {
+  const kind = moods.has(mood) ? mood : 'ready';
+  const asset = photoPortraitAsset(shooter?.id, kind);
+  if (!asset) return fallbackPortraitMarkup(shooter, kind);
+  const jersey = hex(peakProfile(shooter)?.colors?.[0], '#24476d');
+  return `<span class="photo-portrait" role="presentation" aria-hidden="true" data-portrait-mood="${kind}" style="--portrait-team:${jersey}">
+    <img src="${asset}" width="160" height="160" loading="${eager ? 'eager' : 'lazy'}" decoding="async" alt="" draggable="false" />
+  </span>`;
 }

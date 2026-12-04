@@ -15,6 +15,7 @@ import {
 } from './shot.js?v=2';
 import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=2';
 import { portraitMarkup } from './portraits.js';
+import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { sfx, unlockAudio, setMusic, setMusicMode, vibrate } from './audio.js';
 
@@ -294,6 +295,7 @@ $('shooterGrid').addEventListener('click', (event) => {
   unlockAudio();
   sfx.click();
   app.shooter = s;
+  preloadPortraitReactions(s.id);
   world.arms.setShooter(withPeakLook(s));
   if (app.mode === 'practice') startPractice();
   else openMoney();
@@ -345,11 +347,13 @@ function openMoney() {
     <b>${s.nameCn}</b><span class="money-edition">${p?.season || ''} ${p?.team || s.team} · #${p?.number || s.number}</span>
     ${p ? `<span>${p.uniform}</span>` : ''}<span>${s.trait.name}：${s.trait.desc}</span></div>`;
   const references = $('moneyReferences');
-  references.hidden = !p?.refs?.length;
+  const portraitRef = photoPortraitReferences[s.id];
+  const refs = [...(portraitRef ? [portraitRef] : []), ...(p?.refs || []).filter(ref => ref.url !== portraitRef?.url)];
+  references.hidden = !refs.length;
   references.open = false;
   const links = $('peakSourceList');
   links.replaceChildren();
-  for (const ref of p?.refs || []) {
+  for (const ref of refs) {
     if (!ref.url.startsWith('https://')) continue;
     const item = document.createElement('li');
     const link = document.createElement('a');
@@ -1165,7 +1169,7 @@ function setPortrait(g, mood) {
   if (face.dataset.star !== app.shooter.id || face.dataset.mood !== mood) {
     face.dataset.star = app.shooter.id;
     face.dataset.mood = mood;
-    face.innerHTML = portraitMarkup(app.shooter, mood);
+    face.innerHTML = portraitMarkup(app.shooter, mood, { eager: true });
   }
   clearTimeout(g.faceTimer);
   if (mood !== 'ready') {
