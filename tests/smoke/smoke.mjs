@@ -436,7 +436,7 @@ async function resultStory() {
     await page.locator(`[data-shooter="${id}"] .photo-portrait`).scrollIntoViewIfNeeded();
     await page.waitForFunction(id => {
       const image = document.querySelector(`[data-shooter="${id}"] .photo-portrait img`);
-      return image?.complete && image.naturalWidth === 160 && image.getAttribute('src') === `/portraits/v2/${id}.webp`;
+      return image?.complete && image.naturalWidth === 160 && image.getAttribute('src') === `/portraits/v3/${id}.webp`;
     }, id);
   }
   await page.locator('#rosterFilters summary').click();
