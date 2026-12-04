@@ -397,9 +397,86 @@ async function run(viewport, label) {
   await ctx.close();
 }
 
+// Drive the real tournament result transitions with deterministic round outcomes.
+async function resultStory() {
+  const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  watch(page, 'result-story');
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+  async function finish(kind, shots, rival) {
+    await page.waitForFunction(k => window.__shoot.app.game?.kind === k && window.__shoot.app.game.started, kind);
+    await page.evaluate(({ shots, rival }) => {
+      const { app } = window.__shoot;
+      const g = app.game;
+      for (let i = 0; i < shots; i++) g.round.resolve(g.round.take(), true);
+      if (g.kind === 'qualifying') app.contest.field.filter(e => !e.me).forEach((e, i) => { e.r1 = rival + i; });
+      if (g.kind === 'final') app.contest.finalOrder.filter(e => !e.me).forEach(e => { e.r2 = g.round.score; });
+      g.round.timeLeft = 0;
+      g.round.over = g.over = true;
+      g.endAt = performance.now() / 1000 - .01;
+    }, { shots, rival });
+    await page.waitForSelector('#roundEnd.show');
+  }
+  const mood = selector => page.locator(selector).getAttribute('data-mood');
+  await page.goto(base + '?dpr=.65');
+  await page.waitForSelector('#home.show');
+  await page.locator('#home [data-action="contest"]').click();
+  await page.locator('.shooter-card').first().click();
+  await page.locator('[data-action="money-go"]').click();
+  await page.locator('#boardStart').click();
+  await finish('qualifying', 27, 6);
+  assert.equal(await mood('#endResult'), 'record');
+  assert.equal(await page.locator('#endScore').innerText(), '40');
+  assert.equal(await page.locator('#endRacks li').count(), 7);
+  assert.match(await page.locator('#endLine').innerText(), /27 球/);
+  assert.ok(await page.locator('#endNext').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  await page.screenshot({ path: path.join(out, 'result-record-phone.png') });
+  await page.locator('#endNext').click();
+  assert.equal(await mood('#boardResult'), 'advance');
+  await page.locator('#boardBtns [data-action="board-next"]').click();
+  await page.locator('#boardStart').click();
+  await finish('final', 9, 0);
+  await page.locator('#endNext').click();
+  assert.equal(await mood('#boardResult'), 'tie');
+  assert.equal(await page.locator('.board-list .winner').count(), 0, 'a regulation tie must not award the trophy');
+  await page.locator('#boardStart').click();
+  await finish('finalTie', 27, 0);
+  await page.locator('#endNext').click();
+  assert.equal(await mood('#boardResult'), 'champion');
+  assert.equal(await page.locator('.board-list .winner.me').count(), 1);
+  assert.match(await page.locator('#boardSub').innerText(), /加赛决出/);
+  assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('shoot.titles')))[0]), 1);
+  await page.screenshot({ path: path.join(out, 'result-champion-phone.png') });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('#boardResult .result-confetti').evaluate(el => getComputedStyle(el).animationName), 'none');
+  const shooter = await page.evaluate(() => [window.__shoot.app.shooter.id, window.__shoot.app.moneyRack]);
+  const replay = page.locator('#boardBtns [data-action="rematch"]');
+  assert.ok(await replay.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  await replay.click();
+  assert.equal(await page.locator('#boardResult').isVisible(), false);
+  assert.deepEqual(await page.evaluate(() => [window.__shoot.app.shooter.id, window.__shoot.app.moneyRack]), shooter);
+  await page.locator('#boardStart').click();
+  await finish('qualifying', 1, 8);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.locator('#endNext').click();
+  assert.equal(await mood('#boardResult'), 'close');
+  assert.match(await page.locator('#boardTitle').innerText(), /未晋级/);
+  assert.equal(await page.locator('.board-list .winner.me').count(), 0);
+  assert.ok(await page.locator('#board').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.screenshot({ path: path.join(out, 'result-qualifying-loss-landscape.png') });
+  await page.locator('#boardBtns [data-action="board-next"]').click();
+  assert.equal(await mood('#boardResult'), 'close');
+  assert.match(await page.locator('#boardResult [data-result-caption]').innerText(), /首轮成绩/);
+  assert.equal(await page.locator('.board-list .winner.me').count(), 0);
+  await context.close();
+}
+
 try {
-  await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
-  await run({ viewport: { width: 1280, height: 760 } }, 'desktop');
+  if (process.env.SHOOT_RESULTS_ONLY !== '1') {
+    await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
+    await run({ viewport: { width: 1280, height: 760 } }, 'desktop');
+  }
+  await resultStory();
 } finally {
   await browser.close();
   server.close();

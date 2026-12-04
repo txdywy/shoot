@@ -1,3 +1,4 @@
+import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
@@ -81,7 +82,7 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 // ---------- 屏幕切换 ----------
 const SCREENS = ['loading', 'home', 'rules', 'select', 'money', 'board', 'pause', 'roundEnd'];
 // 这几个页面是不透明的：打开时不用画 3D
-const OPAQUE = new Set(['loading', 'select', 'money', 'board']);
+const OPAQUE = new Set(['loading', 'select', 'money', 'board', 'roundEnd']);
 let coverOpaque = true;
 function show(id) {
   SCREENS.forEach((s) => $(s).classList.toggle('show', s === id));
@@ -156,7 +157,7 @@ document.addEventListener('click', (e) => {
     goHome();
   } else if (a === 'back-select') {
     openSelect();
-  } else if (a === 'money-go') {
+  } else if (a === 'money-go' || a === 'rematch') {
     startContest();
   } else if (a === 'resume') {
     resume();
@@ -273,6 +274,7 @@ function drawMoneyCourt() {
 
 // ---------- 三分大赛流程 ----------
 function startContest() {
+  stopGame();
   const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
   const rng = makeRng(seed);
   const others = SHOOTERS.filter((s) => s.id !== app.shooter.id);
@@ -285,23 +287,25 @@ function startContest() {
   field.forEach((f) => {
     if (!f.me) f.r1 = simulateRound(cpuShooter(getShooter(f.id), settings.difficulty), rng).score;
   });
-  app.contest = { rng, field, phase: 'qualifying', finalists: null, tieGroup: null };
+  app.contest = { rng, field, phase: 'qualifying', finalists: null, tieGroup: null, championSaved: false };
   showBoard('intro');
 }
 
 function entryRow(entry, score, opts = {}) {
   const s = getShooter(entry.id);
-  const cls = [entry.me ? 'me' : '', opts.out ? 'out' : '', opts.cut ? 'cut' : ''].join(' ');
+  const cls = [entry.me ? 'me' : '', opts.out ? 'out' : '', opts.cut ? 'cut' : '', opts.winner ? 'winner' : ''].join(' ');
   const sc = score === null || score === undefined ? `<span class="sc wait">${opts.waitText || '待出场'}</span>` : `<span class="sc">${score}</span>`;
   return `<li class="${cls}"><span class="pl">${opts.place || ''}</span><img alt="" src="${jerseyImg(s)}" /><span class="nm"><b>${s.nameCn}${entry.me ? '（你）' : ''}</b><span>${s.nameEn}</span></span>${sc}</li>`;
 }
 
 let boardAction = null;
-function showBoard(kind) {
+function showBoard(kind, { earnedByPlayoff } = {}) {
   const c = app.contest;
   const list = $('boardList');
   const btns = $('boardBtns');
   const start = $('boardStart');
+  const result = $('boardResult');
+  result.hidden = true;
   start.hidden = true;
   btns.innerHTML = '';
   boardAction = null;
@@ -331,18 +335,22 @@ function showBoard(kind) {
     const me = entries.find((e) => e.me);
     if (q.tie && q.tie.players.some((x) => x.me)) {
       $('boardTitle').textContent = '第三名同分，加赛！';
+      paintResult(result, 'tie', { caption: `你拿到 ${me.score} 分，加赛再争一个席位。` });
       $('boardSub').textContent = `${q.tie.players.length} 人同为 ${q.tie.score} 分，争 ${q.tie.spots} 个决赛名额，加赛 30 秒。`;
       setStart('开始加赛');
       boardAction = () => playRound('tiebreak', TIEBREAK_SECONDS.qualifying);
     } else if (inFinal(me)) {
       $('boardTitle').textContent = '你进决赛了！';
+      paintResult(result, 'advance', { caption: `首轮 ${me.score} 分，拿到决赛席位。` });
       $('boardSub').textContent = '决赛按首轮分数从低到高出场，三分大赛冠军就在这一轮。';
       btns.innerHTML = '<button class="btn primary" data-action="board-next">进入决赛</button>';
       boardAction = () => showBoard('finalIntro');
     } else {
-      $('boardTitle').textContent = '差一点，无缘决赛';
+      const gap = ranked[2].score - me.score;
+      $('boardTitle').textContent = gap > 0 && gap <= 3 ? '惜别首轮' : '首轮完赛 · 未晋级';
+      paintResult(result, 'close', { caption: gap > 0 ? `距离晋级线还有 ${gap} 分。下一轮，从第一个球重新来。` : '再给自己一轮，试试不同的出手节奏。' });
       $('boardSub').textContent = `你拿了 ${me.score} 分，第三名是 ${ranked[2].score} 分。`;
-      btns.innerHTML = '<button class="btn primary" data-action="board-next">看决赛结果</button><button class="btn" data-action="contest">再比一次</button>';
+      btns.innerHTML = '<button class="btn primary" data-action="board-next">看决赛结果</button><button class="btn" data-action="rematch">再比一次</button>';
       boardAction = () => {
         simulateFinalWithoutMe();
         showBoard('final');
@@ -364,6 +372,7 @@ function showBoard(kind) {
     });
     $('boardPhase').textContent = 'FINAL · 决赛';
     $('boardTitle').textContent = '冠军争夺战';
+    if (Number.isFinite(earnedByPlayoff)) paintResult(result, 'advance', { caption: `加赛拿到 ${earnedByPlayoff} 分，成功晋级。下一轮，争冠军。` });
     const before = order.filter((e, i) => i < myIdx);
     const leader = before.length ? Math.max(...before.map((e) => e.r2)) : null;
     $('boardSub').textContent = leader !== null ? `前面的人已经投完，最高 ${leader} 分。你要投 ${leader + 1} 分才能领先。` : '你首轮分数最低，第一个出场。';
@@ -385,11 +394,12 @@ function showBoard(kind) {
     });
     if (res.tie && res.tie.some((x) => x.me) && !c.finalTieDone) {
       $('boardTitle').textContent = '冠军同分，加赛 60 秒！';
+      paintResult(result, 'tie', { caption: '直到加赛分出胜负，才会颁发冠军奖杯。' });
       $('boardSub').textContent = '决赛平分要加赛，分高的拿冠军。';
       setStart('开始加赛');
       boardAction = () => playRound('finalTie', TIEBREAK_SECONDS.final);
     } else {
-      let winner = res.winner;
+      let winner = c.finalTieWinner || res.winner;
       if (!winner) {
         // AI 之间平分：模拟加赛
         let tied = res.tie;
@@ -403,15 +413,35 @@ function showBoard(kind) {
         }
         winner = winner || tied[0];
       }
-      if (c.finalTieWinner) winner = c.finalTieWinner;
       const ws = getShooter(winner.id);
       const iWon = winner.me;
+      const myFinal = ranked.find(e => e.me);
+      const myFirst = c.field.find(e => e.me)?.r1;
+      const winnerFinal = ranked.find(e => e.id === winner.id)?.score;
+      const runner = Math.max(...ranked.filter(e => e.id !== winner.id).map(e => e.score));
+      const tiedFinal = winnerFinal === runner;
+      // If a playoff broke the tie, the winner leads the board even when regulation scores stayed equal.
+      const finalRank = [...ranked].sort((a, b) => Number(b.id === winner.id) - Number(a.id === winner.id));
+      html = finalRank.map((entry, i) => entryRow(entry, entry.score, { place: i === 0 ? 1 : Math.max(2, entry.place), winner: i === 0 })).join('');
       $('boardTitle').textContent = iWon ? '你是三分大赛冠军！' : `${ws.nameCn} 夺冠`;
-      $('boardSub').textContent = iWon ? `${ws.nameCn} 的球衣挂上了冠军墙。` : '下一次换个花球架位置试试。';
-      btns.innerHTML = '<button class="btn primary" data-action="contest">再比一次</button><button class="btn ghost" data-action="back-home">回到首页</button>';
+      $('boardSub').textContent = tiedFinal ? '下方为常规决赛得分，冠军由加赛决出。' : '下方为常规决赛得分。';
       if (iWon) {
-        sfx.cheer(true);
-        world.burstFlashes(30);
+        paintResult(result, 'champion', { caption: tiedFinal
+          ? `常规决赛 ${myFinal.score} 分，加赛拿下冠军！`
+          : `决赛 ${myFinal.score} 分，领先 ${myFinal.score - runner} 分夺冠。` });
+      } else if (myFinal) {
+        const gap = winnerFinal - myFinal.score;
+        paintResult(result, gap <= 2 ? 'close' : 'podium', {
+          tag: Math.max(2, myFinal.place) === 2 ? '决赛亚军' : '决赛季军',
+          caption: gap === 0 ? `你在决赛拿到 ${myFinal.score} 分，冠军最后由加赛决出。`
+            : `你在决赛拿到 ${myFinal.score} 分，距离冠军成绩差 ${gap} 分。`,
+        });
+      } else {
+        paintResult(result, 'close', { caption: `你的首轮成绩是 ${myFirst} 分。记住投顺的那个点位，下场再来。` });
+      }
+      btns.innerHTML = '<button class="btn primary" data-action="rematch">再比一次</button><button class="btn ghost" data-action="contest">换个射手</button><button class="btn ghost" data-action="back-home">回首页</button>';
+      if (iWon && !c.championSaved) {
+        c.championSaved = true;
         const titles = store.get('titles', {});
         titles[app.shooter.id] = (titles[app.shooter.id] || 0) + 1;
         store.set('titles', titles);
@@ -421,6 +451,7 @@ function showBoard(kind) {
   list.innerHTML = html;
   show('board');
   $('board').scrollTop = 0;
+  if (!result.hidden) $('boardTitle').focus({ preventScroll: true });
 }
 
 function boardNext() {
@@ -451,7 +482,8 @@ function afterRound() {
   const c = app.contest;
   const kind = g.kind;
   const score = g.round.score;
-  saveBest(score);
+  if (!g.finished || g.resultContinued) return;
+  g.resultContinued = true;
   if (kind === 'qualifying') {
     c.field.find((f) => f.me).r1 = score;
     const entries = c.field.map((f) => ({ ...f, score: f.r1 }));
@@ -480,8 +512,7 @@ function afterRound() {
     const iAdvance = c.finalists.some((f) => f.me);
     c.qualifyResult = { finalists: c.finalists, tie: null };
     if (iAdvance) {
-      $('boardPhase').textContent = '加赛';
-      showBoard('finalIntro');
+      showBoard('finalIntro', { earnedByPlayoff: mine });
     } else {
       c.finalists = c.finalists.filter((f) => !f.me);
       c.finalOrder = finalOrder(c.finalists);
@@ -503,6 +534,9 @@ function afterRound() {
 }
 
 function showTieLoss(mine, ot) {
+  app.screen = 'board';
+  $('boardStart').hidden = true;
+  paintResult($('boardResult'), 'close', { caption: `加赛拿到 ${mine} 分。深呼吸，再挑战一次。` });
   $('boardPhase').textContent = '加赛结果';
   $('boardTitle').textContent = '加赛惜败';
   $('boardSub').textContent = `加赛你投了 ${mine} 分。`;
@@ -510,6 +544,8 @@ function showTieLoss(mine, ot) {
   $('boardBtns').innerHTML = '<button class="btn primary" data-action="board-next">看决赛结果</button>';
   boardAction = () => showBoard('final');
   show('board');
+  $('board').scrollTop = 0;
+  $('boardTitle').focus({ preventScroll: true });
 }
 
 function saveBest(score) {
@@ -1510,43 +1546,39 @@ function handleEvents(g, f) {
 
 // ---------- 结束 ----------
 function finishRound(g) {
+  if (g.finished) return;
   g.finished = true;
   cancelHold(g);
   world.handBall.visible = false;
   showHud(false);
   if (g.kind === 'practice') return;
-  const r = g.round;
-  const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛' }[g.kind];
+  const previousBest = store.get('bests', {})[app.shooter.id] || 0;
+  const summary = summarizeRound({ round: g.round, seconds: g.seconds, target: g.target, previousBest });
+  const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '首轮加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛' }[g.kind];
   $('endPhase').textContent = phase;
-  $('endScore').textContent = r.score;
-  $('endScore').nextElementSibling.textContent = `/ 40`;
-  $('endLine').textContent = `${r.made} / ${r.attempts} 球命中 · 用时 ${Math.round(g.seconds - r.timeLeft)} 秒${r.attempts < totalBalls(r.spots) ? ` · 还剩 ${totalBalls(r.spots) - r.attempts} 球没投` : ''}`;
-  let racks = '';
-  let k = 0;
-  r.spots.forEach((spot) => {
-    let pts = 0;
-    let mk = 0;
-    spot.balls.forEach(() => {
-      const res = r.results[k];
-      if (res && res.made) {
-        pts += res.points;
-        mk += 1;
-      }
-      k += 1;
-    });
-    const label = spot.kind === 'deep' ? '超远' : `${spot.station + 1}号${spot.moneyRack ? '花' : ''}`;
-    racks += `<div class="r"><b>${pts}</b>${label} ${mk}/${spot.balls.length}</div>`;
-  });
-  $('endRacks').innerHTML = racks;
-  const bests = store.get('bests', {});
-  const prev = bests[app.shooter.id] || 0;
-  let note = '';
-  if (r.score > prev) note = `${app.shooter.nameCn} 的新纪录！`;
-  if (g.target !== null && g.target !== undefined) note = r.score > g.target ? '你现在领先！' : r.score === g.target ? '和领先者同分' : `落后 ${g.target - r.score} 分`;
-  $('endNote').textContent = note;
-  $('endNext').textContent = '看榜单';
+  $('endScore').textContent = summary.score;
+  $('endScore').nextElementSibling.textContent = `/ ${summary.maximum}`;
+  const stats = [
+    ['命中', `${summary.made}/${summary.attempts}`],
+    ['命中率', summary.accuracy === null ? '—' : `${summary.accuracy}%`],
+    ['最长连中', `${summary.bestStreak} 球`],
+    ['用时', `${summary.duration} 秒`],
+  ];
+  $('endLine').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+  $('endUnused').textContent = summary.remaining ? `${summary.remaining} 球未出手` : '全部出手';
+  $('endRacks').innerHTML = summary.racks.map(r => `<li class="r"><span>${r.label}</span><b>${r.points} 分</b><small>${r.made}/${r.total} 命中</small></li>`).join('');
+  $('endNote').textContent = [
+    summary.record ? `${app.shooter.nameCn}${previousBest ? `新高 · 比原纪录多 ${summary.score - previousBest} 分` : '首个得分纪录'}` : '',
+    summary.outcome,
+  ].filter(Boolean).join(' · ');
+  paintResult($('endResult'), summary.mood, summary.record && !previousBest ? {
+    tag: '首个成绩', heading: '第一次登榜！', caption: '收好这枚贴纸。下一轮，试着超过自己。',
+  } : undefined);
+  if (summary.record || summary.score > 0) saveBest(summary.score);
+  app.screen = 'roundEnd';
   show('roundEnd');
-  $('endNext').focus({preventScroll: true});
+  $('roundEnd').scrollTop = 0;
+  $('endNext').focus({ preventScroll: true });
 }
 
 // ---------- 主循环 ----------
