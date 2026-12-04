@@ -34,8 +34,13 @@ const store = {
     }
   },
 };
+// 默认轻松难度。这次更新后每个人先回到轻松一次（之前存过的选择也重置一次），之后再选什么就记住什么。
+if (store.get('difficultyDefault', null) !== 'easy') {
+  store.set('difficulty', 'easy');
+  store.set('difficultyDefault', 'easy');
+}
 const settings = {
-  difficulty: store.get('difficulty', 'normal'),
+  difficulty: store.get('difficulty', 'easy'),
   music: store.get('music', true),
   hintSeen: store.get('hintSeenSwipe', false),
 };
