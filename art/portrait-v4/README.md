@@ -3,7 +3,7 @@
 This batch takes the same photo-reference illustration approach as the main roster,
 with framing and rendering matched against existing Curry, Stojaković and Thompson
 cards. Ray Allen, Damian Lillard and Quentin Richardson are the only portraits
-changed. LeBron James keeps his v3 photo cutout; v1–v3 asset URLs remain immutable.
+changed. LeBron James kept his v3 photo cutout here and is redrawn in portrait-v5; v1–v3 asset URLs remain immutable.
 
 The source photos inform the player likeness, not the team edition. For Allen and
 Richardson the artwork uses the game's Seattle and Phoenix kit, rather than the

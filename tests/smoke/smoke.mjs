@@ -431,7 +431,7 @@ async function resultStory() {
   await more.click();
   assert.equal(await page.locator('.shooter-card').count(), 24, 'initial lineup should be paged for mobile');
   const search = page.locator('#rosterSearch');
-  for (const [query, id, version] of [['LeBron', 'lebron', 'v3'], ['Ray Allen', 'allen', 'v4'], ['Lillard', 'lillard', 'v4'], ['Quentin Richardson', 'richardson', 'v4']]) {
+  for (const [query, id, version] of [['LeBron', 'lebron', 'v5'], ['Ray Allen', 'allen', 'v4'], ['Lillard', 'lillard', 'v4'], ['Quentin Richardson', 'richardson', 'v4']]) {
     await search.fill(query);
     await page.locator(`[data-shooter="${id}"] .photo-portrait`).scrollIntoViewIfNeeded();
     await page.waitForFunction(({ id, version }) => {

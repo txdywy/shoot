@@ -44,9 +44,10 @@ const references = {
   },
   "lebron": {
     "url": "https://commons.wikimedia.org/wiki/File:LeBron_James_Dec_2012_3.jpg",
-    "label": "头像照片：scott mecum 摄，2012 年 12 月 20 日 · 迈阿密热火",
+    "label": "转绘参考：scott mecum 摄，2012 年 12 月 20 日 · 迈阿密热火（头像球衣按游戏的热火白色 6 号赛季绘制）",
     "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
-    "licenseLabel": "CC BY 2.0"
+    "licenseLabel": "CC BY 2.0",
+    "treatment": "依据照片转绘，球衣按游戏赛季绘制"
   },
   "peja": {
     "url": "https://www.nba.com/kings/blog/stojakovic-career-retrospective",
@@ -187,7 +188,7 @@ const references = {
 
 export const photoPortraitReferences = Object.freeze(Object.assign(Object.create(null), references));
 // Version changed players individually so all previously deployed URLs stay immutable.
-const revisions = new Map([['lebron', 'v3'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
+const revisions = new Map([['lebron', 'v5'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
 const curryReactions = Object.freeze({ made: 'curry-made', miss: 'curry-miss', hot: 'curry-focus' });
 const warmed = new Set();
 

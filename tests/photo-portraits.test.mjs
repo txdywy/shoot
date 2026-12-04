@@ -6,7 +6,7 @@ import { SHOOTERS } from '../public/js/shooters.js';
 import { portraitMarkup } from '../public/js/portraits.js';
 import { photoPortraitAsset, photoPortraitReferences } from '../public/js/photo-portraits.js';
 
-const revisions = new Map([['lebron', 'v3'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
+const revisions = new Map([['lebron', 'v5'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
 
 test('43 athletes have real-photo provenance and distinct, local, small transparent game portraits', () => {
   assert.equal(Object.keys(photoPortraitReferences).length, SHOOTERS.length);
@@ -52,17 +52,17 @@ test('Curry has four photo-redrawn expressions, vivid game modes use no remote a
   assert.equal(photoPortraitAsset('curry', '__proto__'), '/portraits/v1/curry.webp');
 });
 
-test('the three new redraws and remaining archive cutout have correct attribution and immutable URLs', () => {
+test('the four photo-based redraws have correct attribution and immutable URLs', () => {
   assert.equal(readdirSync(new URL('../public/portraits/v3/', import.meta.url)).length, 4);
   assert.deepEqual(readdirSync(new URL('../public/portraits/v4/', import.meta.url)).sort(), ['allen.webp', 'lillard.webp', 'richardson.webp']);
-  for (const [id, version] of revisions) {
+  assert.deepEqual(readdirSync(new URL('../public/portraits/v5/', import.meta.url)), ['lebron.webp']);
+  for (const id of revisions.keys()) {
     const ref = photoPortraitReferences[id];
     assert.equal(new URL(ref.url).hostname, 'commons.wikimedia.org');
     assert.equal(new URL(ref.licenseUrl).hostname, 'creativecommons.org');
     assert.match(ref.licenseLabel, /^CC BY(?:-SA)? (?:2|4)\.0$/);
-    assert.equal(Boolean(ref.treatment), version === 'v4');
-    const prior = version === 'v4' ? 'v3' : 'v2';
-    const before = readFileSync(new URL(`../public/portraits/${prior}/${id}.webp`, import.meta.url));
+    assert.ok(ref.treatment, id);
+    const before = readFileSync(new URL(`../public/portraits/v3/${id}.webp`, import.meta.url));
     const updated = readFileSync(new URL(`../public${photoPortraitAsset(id)}`, import.meta.url));
     assert.ok(!updated.equals(before), id);
     for (const mood of ['made', 'miss', 'hot']) assert.equal(photoPortraitAsset(id, mood), photoPortraitAsset(id));
