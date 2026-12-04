@@ -800,3 +800,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .profile-references li { margin: 4px 0; }
 .profile-references a { color: #ffe1a4; overflow-wrap: anywhere; }
 .shooter-edition small { color: #c9d7f0; font-size: 10px; }
+
+/* Third-generation sticker art: larger eye lines are still legible at card size. */
+.shooter-portrait { width: min(82%,108px); }
+.shooter-portrait > svg { border-radius: 17%; }

@@ -3,7 +3,7 @@ export const peakA = {
   curry: {
     season: '2015–16', team: '金州勇士', teamCode: 'GSW', number: '30', colors: ['#1d428a','#ffc72c','#ffc72c'],
     jersey: 'road', uniform: '亮宝蓝客场，金色窄滚边，圆形桥梁徽记和金色号码',
-    face: {skin:'#cc9767',head:'oval',hair:'curls',hairColor:'#30232a',beard:'short',band:'none',brows:'arched',nose:'small',detail:'浅蜂蜜肤色，短深色卷发、两侧贴头；脸颊轮廓窄，短胡须在下巴和嘴周集中，笑起来下巴尖',
+    face: {skin:'#d4a178',head:'oval',hair:'curls',hairColor:'#30232a',beard:'short',band:'none',brows:'arched',nose:'small',detail:'浅蜂蜜肤色，短深色卷发、两侧贴头；脸颊轮廓窄，短胡须在下巴和嘴周集中，笑起来下巴尖',
       beardPath:'M27 51Q31 55 35 55Q39 59 44 58Q50 56 54 51L52 57Q47 63 41 64Q33 64 29 58ZM35 49Q40 47 45 49L44 50Q40 49 36 50Z',
       hairPath:'M21 33Q18 27 22 22Q20 17 26 16Q25 11 32 12Q35 7 40 10Q45 7 49 11Q55 9 55 14Q61 14 59 20Q62 24 58 33L55 28Q54 22 50 21Q46 23 42 21Q38 23 33 20Q26 23 25 31Z',
       jawPath:'M22 31Q21 14 40 13Q58 13 59 31L57 45Q55 56 49 60Q39 66 32 60Q25 55 23 45Z'},
@@ -13,7 +13,7 @@ export const peakA = {
   klay: {
     season:'2014–15',team:'金州勇士',teamCode:'GSW',number:'11',colors:['#f3f2ed','#1d428a','#1d428a'],
     jersey:'home',uniform:'白色主场，蓝金领口和袖口，蓝色圆形桥梁徽记',
-    face:{skin:'#c7926d',head:'square',hair:'crop',hairColor:'#292329',beard:'stubble',band:'none',brows:'heavy',nose:'medium',detail:'平直短卷发线、粗眉、较宽的方下颌和年轻阶段浅胡茬；与库里的尖下巴分开',
+    face:{skin:'#d8a486',head:'square',hair:'crop',hairColor:'#292329',beard:'stubble',band:'none',brows:'heavy',nose:'medium',detail:'平直短卷发线、粗眉、较宽的方下颌和年轻阶段浅胡茬；与库里的尖下巴分开',
       jawPath:'M21 33Q19 13 39 12Q60 11 60 31L59 46Q58 53 54 57L47 63Q39 67 32 62L25 56Q22 52 21 44Z'},
     refs:[{url:'https://www.nba.com/news/week-history-klay-thompson-37-point-quarter-vs-sacramento-kings',label:'NBA 单节 37 分报道及 2015 比赛影像'},
       {url:'https://www.nba.com/warriors/gallery/20150413',label:'2014–15 赛季比赛相册：Thompson 对灰熊上半场 37 分'},
@@ -38,14 +38,14 @@ export const peakA = {
   bird: {
     season:'1985–86',team:'波士顿凯尔特人',teamCode:'BOS',number:'33',colors:['#f3f0e5','#007b56','#007b56'],
     jersey:'home',uniform:'经典白底绿字主场，绿白领袖边，前胸 CELTICS，没有现代赞助标志',
-    face:{skin:'#e7ae84',head:'long',hair:'wave',hairColor:'#b9844c',beard:'mustache',band:'none',brows:'straight',nose:'long',detail:'侧分浅沙金中发，颈侧露出蓬松发尾；薄浅色上唇胡须，长鼻梁',
+    face:{skin:'#f3c6a8',head:'long',hair:'wave',hairColor:'#b9844c',beard:'mustache',band:'none',brows:'straight',nose:'long',detail:'侧分浅沙金中发，颈侧露出蓬松发尾；薄浅色上唇胡须，长鼻梁',
       hairPath:'M20 48Q14 39 17 30Q14 21 22 17Q22 11 30 13Q36 7 42 11Q52 8 57 14Q65 16 63 26L61 32L64 47L62 55L64 61L58 59L55 64L49 59L53 43L56 30L51 22L42 24L36 22L29 27L26 34L23 45L28 60L23 58L20 64L17 60Z'},
     refs:[{url:'https://photostore.nba.com/featured/larry-bird-dick-raphael.html',label:'NBA Photo Store，Dick Raphael 1986 波士顿花园白色 33 号照片'}],
   },
   dirk: {
     season:'2010–11',team:'达拉斯独行侠',teamCode:'DAL',number:'41',colors:['#185493','#9bc3e4','#f5f6f7'],
     jersey:'road',uniform:'2011 冠军赛蓝色客场，白色城市字样和号码，浅蓝、银白侧片',
-    face:{skin:'#e8b38c',head:'long',hair:'wave',hairColor:'#be945e',beard:'stubble',band:'none',brows:'straight',nose:'long',detail:'蓬松沙金短中发向侧面卷开，鬓角较厚；颧骨间距较宽，下巴留淡胡茬',
+    face:{skin:'#f1c4a4',head:'long',hair:'wave',hairColor:'#be945e',beard:'stubble',band:'none',brows:'straight',nose:'long',detail:'蓬松沙金短中发向侧面卷开，鬓角较厚；颧骨间距较宽，下巴留淡胡茬',
       hairPath:'M22 35Q16 31 21 25Q17 20 23 16Q22 9 30 11Q33 5 41 10Q46 6 52 12Q61 10 60 17Q66 21 60 27L58 35L53 28L51 22L43 24L44 20L38 23L35 20L29 24L26 31L24 35Z'},
     refs:[{url:'https://photostore.nba.com/featured/1-dirk-nowitzki-jesse-d-garrabrant.html',label:'Jesse D. Garrabrant 摄，2011 总决赛第六战赛中照'},
       {url:'https://www.nba.com/watch/video/nba-finals-2011-game-6-minimovie',label:'NBA 官方 2011 总决赛第六战视频'}],

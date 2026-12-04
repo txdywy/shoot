@@ -29,7 +29,7 @@ export default {
     season: '2011–12', team: '明尼苏达森林狼', teamCode: 'MIN', number: '42',
     colors: ['#181c25', '#2869a5', '#f0efef'], jersey: 'alternate',
     uniform: '2012 三分大赛冠军，赛场黑色 alternate，WOLVES 白字、蓝灰曲线侧条；避免套用唐斯蓝树纹款。',
-    face: face('#ca946f', 'wide', 'wave', '#362423', 'stubble', 'heavy', 'long', '浓眉和略蓬松的深棕短发，宽脸、方下颌；不画后来那种厚长胡'),
+    face: face('#ebba9f', 'wide', 'wave', '#362423', 'stubble', 'heavy', 'long', '浓眉和略蓬松的深棕短发，宽脸、方下颌；不画后来那种厚长胡'),
     refs: [
       ref('https://www.gettyimages.co.nz/detail/news-photo/kevin-love-of-the-minnesota-timberwolves-celebrates-with-news-photo/139925401', '2012 三分冠军颁奖照可见 WOLVES 黑色 42 号'),
       ref('https://www.reutersconnect.com/item/kevin-love-of-the-minnesota-timberwolves-competes-in-the-three-point-contest-during-the-nba-all-star-weekend-in-orlando/dGFnOnJldXRlcnMuY29tLDIwMTI6bmV3c21sX0xNMkU4MlEwOVFHMDE', 'Reuters 同场投篮照'),
@@ -49,7 +49,7 @@ export default {
     season: '2013–14', team: '圣安东尼奥马刺', teamCode: 'SAS', number: '3',
     colors: ['#f2f2f1', '#a2a6ab', '#171719'], jersey: 'home',
     uniform: '三分大赛冠军照片所示马刺白底 SPURS 黑字，银灰/黑领边，黑侧条；2014 冠军赛季。',
-    face: face('#c18a69', 'long', 'wave', '#382820', 'short', 'arched', 'long', '深棕卷翘上扬、侧鬓接短胡，下巴有尖角，鼻梁长'),
+    face: face('#dbae94', 'long', 'wave', '#382820', 'short', 'arched', 'long', '深棕卷翘上扬、侧鬓接短胡，下巴有尖角，鼻梁长'),
     refs: [
       ref('https://www.nba.com/spurs/photos/140215_marco_belinelli_three_point_contest', '马刺官方冠军持杯照，白色 3 号'),
       ref('https://www.nba.com/watch/video/channels/allstar/2014/02/16/20140215-3pt-play11.nba', 'NBA 加赛官方影片'),
@@ -79,7 +79,7 @@ export default {
     season: '2018–19', team: '布鲁克林篮网', teamCode: 'BKN', number: '12',
     colors: ['#27272b', '#44454a', '#f6f5f3'], jersey: 'alternate',
     uniform: '2018–19 深炭灰 Statement，白色 BKLYN 字标和 12 号，衣侧灰黑人字纹；不是 Coogi 彩边款或暖身衣。',
-    face: face('#c99371', 'long', 'part', '#533b2c', 'full', 'heavy', 'long', '向侧后梳的棕短发、显著浓棕络腮胡和厚眉'),
+    face: face('#edc2a9', 'long', 'part', '#533b2c', 'full', 'heavy', 'long', '向侧后梳的棕短发、显著浓棕络腮胡和厚眉'),
     refs: [
       ref('https://photostore.nba.com/featured/7-joe-harris-nathaniel-s-butler.html', '2019 三分赛夺冠典礼，面部与胡须参考'),
       ref('https://photostore.nba.com/featured/joe-harris-matteo-marchi.html', 'NBA 比赛出手与球衣参考'),
@@ -110,7 +110,7 @@ export default {
     season: '2024–25', team: '迈阿密热火', teamCode: 'MIA', number: '14',
     colors: ['#19191d', '#ad1735', '#faf4ef'], jersey: 'road',
     uniform: '2025 夺冠照示黑色 Icon，MIAMI 白字与红描线、红侧条；不是 2011 红底 Miami。',
-    face: face('#cc956d', 'taper', 'buzz', '#64412d', 'none', 'straight', 'medium', '2025 夺冠照是极短整齐平头，不画早期蓬松侧分；锐窄下巴'),
+    face: face('#eabd9f', 'taper', 'buzz', '#64412d', 'none', 'straight', 'medium', '2025 夺冠照是极短整齐平头，不画早期蓬松侧分；锐窄下巴'),
     refs: [
       ref('https://photostore.nba.com/featured/2025-nba-all-star-starry-3-point-contest-jennifer-pottheiser.html', 'NBA 2025 夺冠正面照，黑色 14 号与短发'),
       ref('https://www.nba.com/news/2025-3-point-contest', 'NBA 赛事结果'),
@@ -120,7 +120,7 @@ export default {
     season: '1991–92', team: '金州勇士', teamCode: 'GSW', number: '17',
     colors: ['#192c73', '#ffc933', '#ffcb3f'], jersey: 'road',
     uniform: 'Run TMC 之后的蓝金勇士经典客场版，WARRIORS 弧形黄字、黄色 17 号与双细圈领口；非梦之队球服。',
-    face: face('#cf9b7e', 'long', 'flat', '#67513f', 'none', 'straight', 'long', '招牌军式平头，两侧显著剃短顶部水平，长方脸、直细鼻梁'),
+    face: face('#ecc1aa', 'long', 'flat', '#67513f', 'none', 'straight', 'long', '招牌军式平头，两侧显著剃短顶部水平，长方脸、直细鼻梁'),
     refs: [
       ref('https://photostore.nba.com/featured/2-chris-mullin-rocky-widner.html', 'NBA 官方约 1992 年勇士 17 号照片'),
       ref('https://www.nba.com/news/history-nba-legend-chris-mullin', 'NBA 生涯资料'),
