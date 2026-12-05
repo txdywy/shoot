@@ -83,6 +83,10 @@ async function hold(page, ms) {
 // rendering assertion isn't affected by the runner's frame or input latency.
 async function checkMeter(page, mobile) {
   if (mobile) {
+    await page.waitForFunction(() => {
+      const g = window.__shoot.app.game;
+      return g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
+    });
     const stages = await page.evaluate(async () => {
       const g = window.__shoot.app.game;
       const touch = document.getElementById('touch');
