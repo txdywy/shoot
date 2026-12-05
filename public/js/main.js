@@ -2206,4 +2206,4 @@ requestAnimationFrame(() => {
 });
 
 // 给自动化测试用
-window.__shoot = { app, world, RIM_H, SHOOTERS, fx, celebrate: celebrateMake };
+window.__shoot = { app, world, RIM_H, SHOOTERS, fx, celebrate: celebrateMake, clearFx: clearCelebration };

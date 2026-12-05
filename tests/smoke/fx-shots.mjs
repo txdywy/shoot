@@ -39,6 +39,19 @@ async function shoot(viewport, label, query, shooter, scenes) {
     return g && g.started && g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
   }, null, { timeout: 30000 });
   await page.waitForTimeout(800);
+  // 定格：暂停游戏循环，手动把粒子、3D 和 CSS 动画推进到 t 秒
+  const freeze = (t, start = 0) => page.evaluate(({ t, start }) => {
+    const { app, fx, world } = window.__shoot;
+    app.game.paused = true;
+    const dt = 1 / 30;
+    for (let x = start; x < t - 1e-6; x += dt) { fx.update(dt); world.update(dt); }
+    fx.render(); world.render();
+    for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; }
+  }, { t, start });
+  const thaw = () => page.evaluate(() => {
+    for (const a of document.getAnimations()) a.play();
+    window.__shoot.app.game.paused = false;
+  });
   const snap = (name) => page.screenshot({ path: path.join(out, `${label}-${name}.jpg`), type: 'jpeg', quality: 62, scale: 'css' });
 
   if (scenes.includes('meter')) {
@@ -64,10 +77,9 @@ async function shoot(viewport, label, query, shooter, scenes) {
       const touch = document.getElementById('touch');
       touch.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, button: 0, clientX: 200, clientY: 600 }));
     });
-    for (let i = 0; i < 2; i += 1) await page.evaluate(() => new Promise(requestAnimationFrame));
+    await freeze(0.12);
     await snap('release-perfect');
-    for (let i = 0; i < 6; i += 1) await page.evaluate(() => new Promise(requestAnimationFrame));
-    await snap('release-perfect-b');
+    await thaw();
     await page.waitForTimeout(3500);
   }
 
@@ -82,18 +94,29 @@ async function shoot(viewport, label, query, shooter, scenes) {
   for (const name of scenes.filter((s) => cases[s])) {
     const c = cases[name];
     await page.evaluate((c) => {
-      const { app, celebrate } = window.__shoot;
+      const { app, celebrate, clearFx } = window.__shoot;
+      clearFx();
       const g = app.game;
+      g.paused = true;
       g.streak = c.streak;
       g.over = !!c.over;
-      celebrate(g, { perfectRelease: c.perfect, phys: { swish: c.swish }, shot: { type: c.type, points: c.points, practice: false } });
-      g.over = false;
+      const st = window.setTimeout;
+      window.setTimeout = () => 0;
+      try {
+        celebrate(g, { perfectRelease: c.perfect, phys: { swish: c.swish }, shot: { type: c.type, points: c.points, practice: false } });
+      } finally {
+        window.setTimeout = st;
+        g.over = false;
+      }
     }, c);
-    for (const [i, frames] of [[1, 3], [2, 6], [3, 10]]) {
-      for (let k = 0; k < frames; k += 1) await page.evaluate(() => new Promise(requestAnimationFrame));
+    let last = 0;
+    for (const [i, t] of [[1, 0.22], [2, 0.55], [3, 1.0]]) {
+      await freeze(t, last);
+      last = t;
       await snap(`${name}-${i}`);
     }
-    await page.waitForFunction(() => document.getElementById('fxBanner').hidden && !window.__shoot.fx.alive, null, { timeout: 20000 });
+    await page.evaluate(() => window.__shoot.clearFx());
+    await thaw();
   }
   const perf = await page.evaluate(async () => {
     const { app, celebrate, fx } = window.__shoot;
