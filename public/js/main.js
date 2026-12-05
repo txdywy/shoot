@@ -1704,22 +1704,27 @@ function replay(el, attr, value = '') {
   el.setAttribute(attr, value);
 }
 
-function clearCelebration() {
+// 收起上一次庆祝的标题、闪光和计时器（连续进球时新的庆祝接管画面）
+function resetOverlays() {
   fxTimers.forEach(clearTimeout);
   fxTimers = [];
-  fx.clear();
-  fx.render();
-  world.hoopFx?.reset();
   fxBanner.hidden = true;
   hudSpot.classList.remove('fx-dim');
   fxFlash.removeAttribute('data-flash');
   fxRays.removeAttribute('data-on');
   fxPlus.removeAttribute('data-on');
-  endPunch();
   if (bigRestore) {
     bigRestore = false;
     bigScreen();
   }
+}
+
+function clearCelebration() {
+  resetOverlays();
+  fx.clear();
+  fx.render();
+  world.hoopFx?.reset();
+  endPunch();
 }
 
 function rimOnScreen() {
@@ -1746,6 +1751,7 @@ function celebrateMake(g, f) {
     shooter: s && { id: s.id, colors: s.colors, nameEn: s.nameEn },
   });
   if (!plan) return null;
+  resetOverlays();
   $('popups').replaceChildren();
   const rim = rimOnScreen();
   fx.score(plan, rim);
