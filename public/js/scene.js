@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js';
 import { createArms } from './arms.js';
+import { createHoopFx } from './hoop-fx.js';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
   spotPosition,
@@ -664,6 +665,8 @@ export function createWorld(canvas) {
   const net = buildNet();
   hoop.add(net);
   scene.add(hoop);
+  const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const hoopFx = createHoopFx(THREE, scene, { rimMat, ledMat, net, budget: coarsePointer ? 260 : 420 });
 
   // 篮球
   const textures = { regular: ballTexture('regular'), money: ballTexture('money'), deep: ballTexture('deep') };
@@ -957,6 +960,7 @@ export function createWorld(canvas) {
       }
     }
     arena.update(dt);
+    hoopFx.update(dt, camera, renderer, { buzzing: buzzT > 0 });
     if (buzzT > 0) {
       buzzT -= dt;
       const on = buzzT > 0 && Math.floor(buzzT * 6) % 2 === 0;
@@ -997,12 +1001,12 @@ export function createWorld(canvas) {
     const restore = [];
     const counts = racksGroup.children.filter((m) => m.isInstancedMesh).map((m) => [m, m.count]);
     counts.forEach(([m]) => { m.count = Math.max(1, m.count); });
-    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), handBall, arms.root].forEach((o) => {
+    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), ...hoopFx.objects, handBall, arms.root].forEach((o) => {
       restore.push([o, o.visible]);
       o.visible = true;
     });
     try {
-      [...Object.values(textures), ...arena.textures, floorMap, clock.tex].forEach((t) => renderer.initTexture(t));
+      [...Object.values(textures), ...arena.textures, ...hoopFx.textures, floorMap, clock.tex].forEach((t) => renderer.initTexture(t));
       renderer.compile(scene, camera);
     } catch (e) {
       /* ignore */
@@ -1034,7 +1038,7 @@ export function createWorld(canvas) {
   return {
     THREE, renderer, scene, camera, handBall,
     setRacks, takeRackBall, resetRackBalls, setHandBall,
-    launch, placeFlying, release, kickNet, hitRim, hitBoard, burstFlashes,
+    launch, placeFlying, release, kickNet, hitRim, hitBoard, burstFlashes, hoopFx,
     update, resize, render, frameFor, warmup, quality,
     arms, armPose, buzzer, setClock,
     setCheer: arena.setCheer,

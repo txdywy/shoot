@@ -1,0 +1,596 @@
+// 屏幕特效层：一张盖在 3D 画面上的 2D 画布，粒子全部来自对象池。
+// - 光点、火花、光环、星芒用 lighter（相加）混合，叠在一起会越叠越亮，像真的光。
+// - 彩带、金币是实心的，单独一遍普通混合先画。
+// - 所有光点贴图开场时预先画好，每个粒子每帧只有一次 drawImage。
+// - 没有粒子时整张画布不清不画，零开销。
+// 档位：high（默认）、low（弱机：粒子数约四成、画布 1 倍分辨率）、min（系统开了“减少动态效果”：不放粒子）。
+
+const TAU = Math.PI * 2;
+
+export const FX_COLORS = {
+  gold: '#ffc83d', white: '#ffffff', cyan: '#4ff3ff', ice: '#b8fbff', orange: '#ff7a1a',
+  red: '#ff3b4f', blue: '#3d7bff', green: '#45ff9a', lime: '#c6ff4d', purple: '#b45cff',
+  pink: '#ff5fc8', amber: '#ffab2e', ember: '#ff5a14', silver: '#dfe7ff',
+};
+
+// 选档：网址 ?fx=high|low|min 优先；系统“减少动态效果”→ min；
+// 触屏且核数、内存都偏少的手机 → low。
+export function fxTierFor({ query = '', reduced = false, coarse = false, cores = 8, memory = 8 } = {}) {
+  const forced = new URLSearchParams(query).get('fx');
+  if (forced === 'high' || forced === 'low' || forced === 'min') return forced;
+  if (reduced) return 'min';
+  // 只有明显的低端机一开始就降档；其余手机先给满配，掉帧了再由 setLite 减量
+  if (coarse && ((cores && cores <= 2) || (memory && memory <= 3))) return 'low';
+  return 'high';
+}
+
+export function detectFxTier(win = globalThis) {
+  const mm = (q) => typeof win.matchMedia === 'function' && win.matchMedia(q).matches;
+  return fxTierFor({
+    query: win.location?.search || '',
+    reduced: mm('(prefers-reduced-motion: reduce)'),
+    coarse: mm('(pointer: coarse)'),
+    cores: win.navigator?.hardwareConcurrency || 8,
+    memory: win.navigator?.deviceMemory || 8,
+  });
+}
+
+// 不同档位可同时存在的粒子上限
+export const FX_BUDGET = { high: 900, low: 340, min: 0 };
+
+const K_GLOW = 1;
+const K_SPARK = 2;
+const K_RING = 3;
+const K_FLARE = 4;
+const K_CONFETTI = 5;
+const K_COIN = 6;
+const K_SHELL = 7;
+const K_EMBER = 8;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (list) => list[(Math.random() * list.length) | 0];
+const tint = (c) => FX_COLORS[c] || c;
+
+function hexRgb(hex) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function makeCanvas(w, h) {
+  if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(w, h);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
+  const ctx = canvas.getContext('2d');
+  const MAX = FX_BUDGET[tier] ?? FX_BUDGET.high;
+  // 手机掉帧时（3D 画面已经自动降清晰度）粒子也减量：lite 模式只放四成，上限 340 颗
+  let many = tier === 'high' ? 1 : 0.42;
+  let cap = MAX;
+  let lite = tier !== 'high';
+  const pool = [];
+  for (let i = 0; i < MAX; i += 1) pool.push({ on: false });
+  let cursor = 0;
+  let alive = 0;
+  let dirty = false;
+  let W = 1;
+  let H = 1;
+  let dpr = 1;
+  const later = [];
+  let clock = 0;
+
+  // ---------- 预画贴图 ----------
+  const glowCache = new Map();
+  const streakCache = new Map();
+  function glow(color) {
+    let s = glowCache.get(color);
+    if (s) return s;
+    const [r, g, b] = hexRgb(color);
+    s = makeCanvas(64, 64);
+    const c = s.getContext('2d');
+    const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.16, `rgba(${Math.min(255, r + 90)},${Math.min(255, g + 90)},${Math.min(255, b + 90)},0.95)`);
+    gr.addColorStop(0.4, `rgba(${r},${g},${b},0.42)`);
+    gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = gr;
+    c.fillRect(0, 0, 64, 64);
+    glowCache.set(color, s);
+    return s;
+  }
+  // 拉长的火花：右端是白热的头，往左拖出彩色尾巴
+  function streak(color) {
+    let s = streakCache.get(color);
+    if (s) return s;
+    const [r, g, b] = hexRgb(color);
+    s = makeCanvas(96, 16);
+    const c = s.getContext('2d');
+    const lg = c.createLinearGradient(0, 0, 96, 0);
+    lg.addColorStop(0, `rgba(${r},${g},${b},0)`);
+    lg.addColorStop(0.65, `rgba(${r},${g},${b},0.55)`);
+    lg.addColorStop(0.9, `rgba(${Math.min(255, r + 120)},${Math.min(255, g + 120)},${Math.min(255, b + 120)},1)`);
+    lg.addColorStop(1, 'rgba(255,255,255,1)');
+    c.fillStyle = lg;
+    c.beginPath();
+    c.moveTo(0, 8);
+    c.quadraticCurveTo(70, 1.5, 96, 8);
+    c.quadraticCurveTo(70, 14.5, 0, 8);
+    c.fill();
+    streakCache.set(color, s);
+    return s;
+  }
+  // 四芒星 + 光晕：完美出手、进球瞬间的“炸金光”
+  const flareCache = new Map();
+  function flare(color) {
+    let s = flareCache.get(color);
+    if (s) return s;
+    const [r, g, b] = hexRgb(color);
+    s = makeCanvas(160, 160);
+    const c = s.getContext('2d');
+    const halo = c.createRadialGradient(80, 80, 0, 80, 80, 80);
+    halo.addColorStop(0, 'rgba(255,255,255,1)');
+    halo.addColorStop(0.12, `rgba(${r},${g},${b},0.85)`);
+    halo.addColorStop(0.45, `rgba(${r},${g},${b},0.18)`);
+    halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = halo;
+    c.fillRect(0, 0, 160, 160);
+    c.globalCompositeOperation = 'lighter';
+    [[80, 3.2], [52, 1.8]].forEach(([len, w], k) => {
+      c.save();
+      c.translate(80, 80);
+      c.rotate(k * Math.PI / 4);
+      for (let i = 0; i < 4; i += 1) {
+        const lg = c.createLinearGradient(0, 0, len, 0);
+        lg.addColorStop(0, 'rgba(255,255,255,1)');
+        lg.addColorStop(0.35, `rgba(${r},${g},${b},0.8)`);
+        lg.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        c.fillStyle = lg;
+        c.beginPath();
+        c.moveTo(0, -w);
+        c.lineTo(len, 0);
+        c.lineTo(0, w);
+        c.fill();
+        c.rotate(Math.PI / 2);
+      }
+      c.restore();
+    });
+    flareCache.set(color, s);
+    return s;
+  }
+  // 金币：正面一颗星，翻转时横向压扁
+  const coinSprite = (() => {
+    const s = makeCanvas(56, 56);
+    const c = s.getContext('2d');
+    const body = c.createRadialGradient(20, 18, 2, 28, 28, 27);
+    body.addColorStop(0, '#fff7c2');
+    body.addColorStop(0.45, '#ffcf3a');
+    body.addColorStop(1, '#b66a06');
+    c.fillStyle = body;
+    c.beginPath();
+    c.arc(28, 28, 26, 0, TAU);
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = '#fff1a6';
+    c.beginPath();
+    c.arc(28, 28, 20, 0, TAU);
+    c.stroke();
+    c.fillStyle = '#c47a0c';
+    c.beginPath();
+    for (let i = 0; i < 10; i += 1) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? 6 : 13;
+      c.lineTo(28 + Math.cos(a) * rr, 28 + Math.sin(a) * rr);
+    }
+    c.fill();
+    return s;
+  })();
+
+  // ---------- 画布尺寸 ----------
+  function resize(w, h) {
+    W = Math.max(1, w);
+    H = Math.max(1, h);
+    const cap = tier === 'high' ? 1.5 : 1;
+    dpr = Math.min(cap, win.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    dirty = true;
+  }
+
+  // ---------- 粒子池 ----------
+  function spawn(kind) {
+    if (!MAX) return null;
+    // 池满时覆盖最老的一颗：特效再多也不会让帧时间失控
+    if (alive < cap) {
+      for (let n = 0; n < MAX; n += 1) {
+        const p = pool[cursor];
+        cursor = (cursor + 1) % MAX;
+        if (!p.on) {
+          alive += 1;
+          return reset(p, kind);
+        }
+      }
+    }
+    let p = pool[cursor];
+    for (let n = 0; n < MAX && !p.on; n += 1) {
+      cursor = (cursor + 1) % MAX;
+      p = pool[cursor];
+    }
+    cursor = (cursor + 1) % MAX;
+    if (!p.on) alive += 1;
+    return reset(p, kind);
+  }
+  function reset(p, kind) {
+    p.on = true;
+    p.kind = kind;
+    p.x = 0; p.y = 0; p.vx = 0; p.vy = 0;
+    p.g = 0; p.drag = 0; p.t = 0; p.life = 1; p.delay = 0;
+    p.size = 10; p.size1 = 10; p.a = 1; p.rot = 0; p.vr = 0;
+    p.img = null; p.color = '#fff'; p.shade = '#ccc'; p.flip = 0; p.vf = 0;
+    p.w = 1; p.wob = 0; p.fade = 0.3; p.len = 0.03; p.burst = null;
+    return p;
+  }
+
+  // ---------- 基本形状 ----------
+  function burst(x, y, {
+    n = 24, colors = ['gold'], speed = [180, 520], life = [0.45, 0.9], size = [2.2, 4.2], g = 520,
+    drag = 2.2, dir = 0, spread = TAU, kind = 'spark', delay = 0, len = 0.035,
+  } = {}) {
+    const count = Math.round(n * many);
+    for (let i = 0; i < count; i += 1) {
+      const p = spawn(kind === 'glow' ? K_GLOW : K_SPARK);
+      if (!p) return;
+      const a = dir + (Math.random() - 0.5) * spread;
+      const v = rand(speed[0], speed[1]);
+      const c = tint(pick(colors));
+      p.x = x; p.y = y;
+      p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v;
+      p.g = g; p.drag = drag; p.life = rand(life[0], life[1]); p.delay = delay + Math.random() * 0.04;
+      if (kind === 'glow') {
+        p.img = glow(c);
+        p.size = rand(size[0], size[1]) * 7;
+        p.size1 = p.size * 0.25;
+      } else {
+        p.img = streak(c);
+        p.w = rand(size[0], size[1]);
+        p.len = len * rand(0.8, 1.25);
+      }
+    }
+  }
+
+  function ring(x, y, { color = 'gold', r0 = 10, r1 = 140, life = 0.55, width = 8, delay = 0, squash = 1 } = {}) {
+    const p = spawn(K_RING);
+    if (!p) return;
+    p.x = x; p.y = y; p.size = r0; p.size1 = r1; p.life = life; p.w = width; p.delay = delay;
+    p.color = FX_COLORS[color] || color; p.flip = squash;
+  }
+
+  function star(x, y, { color = 'gold', size = 220, life = 0.5, delay = 0, spin = 1.2, grow = 1.4 } = {}) {
+    const p = spawn(K_FLARE);
+    if (!p) return;
+    p.x = x; p.y = y; p.size = size * 0.35; p.size1 = size * grow; p.life = life; p.delay = delay;
+    p.img = flare(FX_COLORS[color] || color); p.vr = spin * (Math.random() < 0.5 ? -1 : 1); p.rot = Math.random();
+  }
+
+  // 彩带：从屏幕上方飘落，翻转时一面亮一面暗
+  function confetti({ n = 90, colors = ['gold', 'white', 'cyan', 'pink'], x0 = 0, x1 = W, y = -20, delay = 0, pop = false, cx = W / 2, cy = H * 0.35 } = {}) {
+    const count = Math.round(n * many);
+    for (let i = 0; i < count; i += 1) {
+      const p = spawn(K_CONFETTI);
+      if (!p) return;
+      const c = tint(pick(colors));
+      const [r, g, b] = hexRgb(c);
+      p.color = c;
+      p.shade = `rgb(${(r * 0.55) | 0},${(g * 0.55) | 0},${(b * 0.55) | 0})`;
+      if (pop) {
+        // 从一个点炸开再飘落
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+        const v = rand(260, 820);
+        p.x = cx; p.y = cy; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v;
+      } else {
+        p.x = rand(x0, x1); p.y = y - Math.random() * 120; p.vx = rand(-40, 40); p.vy = rand(60, 220);
+      }
+      p.g = 260; p.drag = pop ? 2.6 : 0.9; p.life = rand(1.6, 2.6); p.delay = delay + Math.random() * (pop ? 0.05 : 0.5);
+      p.size = rand(6, 11); p.w = rand(0.35, 0.6);
+      p.rot = Math.random() * TAU; p.vr = rand(-7, 7); p.flip = Math.random() * TAU; p.vf = rand(6, 14);
+      p.wob = rand(0, TAU);
+    }
+  }
+
+  function coins(x, y, { n = 22, delay = 0 } = {}) {
+    const count = Math.round(n * many);
+    for (let i = 0; i < count; i += 1) {
+      const p = spawn(K_COIN);
+      if (!p) return;
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const v = rand(320, 760);
+      p.x = x; p.y = y; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v;
+      p.g = 1350; p.drag = 0.6; p.life = rand(1.1, 1.6); p.delay = delay + Math.random() * 0.12;
+      p.size = rand(16, 26); p.flip = Math.random() * TAU; p.vf = rand(8, 16); p.rot = rand(-0.4, 0.4);
+    }
+  }
+
+  // 烟花弹：从底下拖着火星升空，到顶炸成一团彩色火花
+  function shell(x, y, tx, ty, { colors = ['gold', 'white'], delay = 0, size = 1 } = {}) {
+    const p = spawn(K_SHELL);
+    if (!p) return;
+    const t = rand(0.55, 0.75);
+    p.x = x; p.y = y; p.life = t; p.delay = delay;
+    p.vx = (tx - x) / t; p.vy = (ty - y) / t - 0.5 * 420 * t; p.g = 420; p.drag = 0;
+    p.img = glow(FX_COLORS[colors[0]] || colors[0]);
+    p.burst = { colors, size };
+  }
+  function shellBurst(x, y, { colors, size }) {
+    const s = size * (!lite ? 1 : 0.8);
+    burst(x, y, { n: 70 * s, colors, speed: [120 * s, 420 * s], life: [0.9, 1.5], g: 160, drag: 1.6, size: [1.8, 3.2], len: 0.05 });
+    burst(x, y, { n: 26 * s, colors: ['white', ...colors], speed: [40, 260 * s], life: [1.0, 1.7], g: 120, drag: 1.4, size: [1.2, 2.4], kind: 'glow' });
+    star(x, y, { color: colors[0], size: 260 * s, life: 0.45, grow: 1.2 });
+    ring(x, y, { color: colors[0], r0: 6, r1: 120 * s, life: 0.5, width: 5 });
+  }
+
+  // 火墙：连中时从屏幕两侧底部往上窜的火星
+  function embers({ n = 60, colors = ['ember', 'orange', 'amber', 'gold'], side = 'both', delay = 0, span = 1.2 } = {}) {
+    const count = Math.round(n * many);
+    for (let i = 0; i < count; i += 1) {
+      const p = spawn(K_EMBER);
+      if (!p) return;
+      const left = side === 'left' || (side === 'both' && i % 2 === 0);
+      p.x = left ? rand(-10, W * 0.22) : rand(W * 0.78, W + 10);
+      p.y = H + rand(0, 40);
+      p.vx = rand(-30, 30) + (left ? 25 : -25); p.vy = -rand(260, 620);
+      p.g = -60; p.drag = 0.4; p.life = rand(0.8, 1.5); p.delay = delay + Math.random() * span;
+      p.img = glow(tint(pick(colors))); p.size = rand(12, 34); p.size1 = 2; p.wob = rand(0, TAU);
+    }
+  }
+
+  function after(t, fn) {
+    later.push({ at: clock + t, fn });
+    dirty = true;
+  }
+
+  // ---------- 组合招式 ----------
+  // 蓄力时球从蓄力槽顶端往上冒的火星；ready 时变成绿金色并更密
+  let chargeAcc = 0;
+  function charge(x, y, power, state, dt) {
+    if (!MAX) return;
+    const rate = state === 'sweet' ? 70 : state === 'over' || state === 'fall' ? 46 : 10 + power * 34;
+    chargeAcc += rate * dt * (!lite ? 1 : 0.5);
+    const colors = state === 'sweet' ? ['lime', 'gold', 'white'] : state === 'over' || state === 'fall' ? ['orange', 'red', 'amber'] : power > 0.6 ? ['cyan', 'ice', 'white'] : ['blue', 'cyan', 'purple'];
+    while (chargeAcc >= 1) {
+      chargeAcc -= 1;
+      const p = spawn(K_GLOW);
+      if (!p) return;
+      p.x = x + rand(-9, 9); p.y = y + rand(-3, 3);
+      p.vx = rand(-38, 38); p.vy = -rand(60, state === 'sweet' ? 230 : 160);
+      p.g = -40; p.drag = 1.2; p.life = rand(0.3, 0.6);
+      p.img = glow(tint(pick(colors))); p.size = rand(8, state === 'sweet' ? 22 : 16); p.size1 = 1;
+    }
+  }
+
+  // 松手瞬间：蓄力槽上炸开
+  function release(x, y, grade) {
+    if (!MAX) return;
+    if (grade === 'perfect') {
+      star(x, y, { color: 'gold', size: 300, life: 0.42, grow: 1.1, spin: 2 });
+      ring(x, y, { color: 'gold', r0: 8, r1: 120, life: 0.42, width: 7 });
+      ring(x, y, { color: 'white', r0: 4, r1: 70, life: 0.3, width: 4, delay: 0.05 });
+      burst(x, y, { n: 46, colors: ['gold', 'white', 'amber'], speed: [260, 720], life: [0.35, 0.7], g: 380, size: [2.2, 4] });
+      burst(x, y, { n: 16, colors: ['gold', 'white'], speed: [40, 200], life: [0.5, 0.9], g: 120, kind: 'glow', size: [1.6, 3] });
+    } else if (grade === 'good') {
+      star(x, y, { color: 'cyan', size: 160, life: 0.3, grow: 1 });
+      ring(x, y, { color: 'cyan', r0: 6, r1: 70, life: 0.32, width: 4 });
+      burst(x, y, { n: 18, colors: ['cyan', 'ice', 'white'], speed: [180, 420], life: [0.25, 0.5], g: 300, size: [1.8, 3] });
+    } else {
+      burst(x, y, { n: 8, colors: grade === 'late' || grade === 'timeout' ? ['orange', 'red'] : ['silver', 'blue'], speed: [60, 200], life: [0.2, 0.4], g: 200, kind: 'glow', size: [1.2, 2] });
+    }
+  }
+
+  // 进球：在篮筐的屏幕位置炸开。plan 来自 celebrate.js
+  function score(plan, rim) {
+    if (!MAX || !plan) return;
+    const { x, y, r = 40 } = rim;
+    const L = plan.level;
+    const main = plan.palette;
+    // 1. 篮筐一圈光环（压扁成椭圆，贴合篮筐的透视）
+    ring(x, y, { color: main[0], r0: r * 0.8, r1: r * (L >= 3 ? 4.6 : 2.6), life: L >= 3 ? 0.6 : 0.45, width: L >= 3 ? 9 : 6, squash: 0.36 });
+    if (L >= 2) ring(x, y, { color: 'white', r0: r * 0.5, r1: r * 2, life: 0.35, width: 4, squash: 0.36, delay: 0.06 });
+    // 2. 网下喷出的火花：空心像水花往下溅，碰框进是往四周迸
+    if (plan.swish) {
+      burst(x, y + r * 0.6, { n: 26 + L * 10, colors: [...main, 'white'], speed: [200, 560], dir: Math.PI / 2, spread: 1.7, life: [0.35, 0.8], g: 900, size: [1.8, 3.4] });
+    }
+    burst(x, y, { n: 14 + L * 12, colors: [...main, 'white'], speed: [180, 420 + L * 90], life: [0.35, 0.75], g: 620, size: [1.8, 3.6] });
+    if (L >= 2) burst(x, y, { n: 10 + L * 4, colors: main, speed: [30, 160], kind: 'glow', life: [0.4, 0.9], g: 60, size: [1.6, 3.2] });
+    // 3. 炸金光：中心星芒
+    if (L >= 2) star(x, y, { color: main[0], size: 160 + L * 70, life: 0.5 + L * 0.04, grow: 1.3, spin: 1.5 });
+    if (L >= 3) {
+      star(x, y, { color: 'white', size: 140, life: 0.3, grow: 1.8, spin: -2, delay: 0.03 });
+      ring(x, y, { color: main[1] || main[0], r0: r, r1: Math.max(W, H) * 0.6, life: 0.7, width: 14, delay: 0.04 });
+    }
+    // 4. 彩带、金币、烟花、火墙
+    if (plan.confetti) {
+      confetti({ n: plan.confetti, colors: plan.confettiColors });
+      if (L >= 3) confetti({ n: plan.confetti * 0.45, colors: plan.confettiColors, pop: true, cx: x, cy: y, delay: 0.02 });
+    }
+    if (plan.coins) coins(x, y, { n: plan.coins });
+    const shells = Math.min(plan.shells || 0, lite ? 3 : 12);
+    for (let i = 0; i < shells; i += 1) {
+      const left = i % 2 === 0;
+      const sx = left ? rand(W * 0.05, W * 0.3) : rand(W * 0.7, W * 0.95);
+      const tx = sx + rand(-W * 0.08, W * 0.08);
+      const ty = rand(H * 0.1, H * 0.32);
+      const cols = plan.shellColors[i % plan.shellColors.length];
+      shell(sx, H + 10, tx, ty, { colors: cols, delay: 0.1 + i * (plan.level >= 5 ? 0.24 : 0.16), size: plan.level >= 5 ? 1.15 : 1 });
+    }
+    if (plan.embers) embers({ n: plan.embers, colors: plan.emberColors });
+    if (plan.glitter) {
+      for (let i = 0; i < 3; i += 1) {
+        after(0.35 + i * 0.3, () => burst(W * rand(0.2, 0.8), -10, { n: plan.glitter / 3, colors: ['gold', 'white', 'amber'], speed: [40, 160], dir: Math.PI / 2, spread: 1.2, life: [1.0, 1.6], g: 220, drag: 1, size: [1.2, 2.4], kind: 'glow' }));
+      }
+    }
+    if (plan.motif) motif(plan.motif, x, y);
+  }
+
+  // 彩蛋：几位射手的招牌画面
+  function motif(kind, x, y) {
+    if (kind === 'moon') {
+      // 库里“晚安”：一串蓝白色的小星星从篮筐往上飘
+      for (let i = 0; i < 14; i += 1) star(x + rand(-W * 0.35, W * 0.35), y - rand(20, H * 0.25), { color: pick(['ice', 'white', 'blue']), size: rand(40, 90), life: rand(0.7, 1.3), delay: rand(0, 0.6), grow: 1, spin: 0.4 });
+    } else if (kind === 'splash') {
+      // 汤普森“水花”：蓝色水滴从网下溅开
+      burst(x, y + 20, { n: 70, colors: ['cyan', 'ice', 'white', 'blue'], speed: [260, 720], dir: -Math.PI / 2, spread: 2.4, life: [0.6, 1.1], g: 1300, size: [2, 3.6], kind: 'glow' });
+    } else if (kind === 'crown') {
+      for (let i = 0; i < 5; i += 1) star(x + (i - 2) * 46, y - 90 - Math.abs(i - 2) * -14, { color: 'gold', size: 120, life: 0.9, delay: 0.1 + i * 0.05, grow: 1, spin: 0.3 });
+    } else if (kind === 'mamba') {
+      confetti({ n: 80, colors: ['purple', 'gold'], pop: true, cx: x, cy: y });
+    } else if (kind === 'clock') {
+      for (let i = 0; i < 12; i += 1) {
+        const a = (i / 12) * TAU;
+        star(x + Math.cos(a) * 130, y + Math.sin(a) * 130 * 0.6, { color: i % 3 ? 'red' : 'white', size: 70, life: 0.6, delay: i * 0.035, grow: 1, spin: 0.2 });
+      }
+    } else if (kind === 'bang') {
+      ring(x, y, { color: 'white', r0: 20, r1: Math.max(W, H), life: 0.5, width: 24 });
+      burst(x, y, { n: 90, colors: ['white', 'gold', 'red'], speed: [400, 1100], life: [0.3, 0.6], g: 0, drag: 3, size: [2.4, 4.4] });
+    }
+  }
+
+  // ---------- 每帧 ----------
+  function update(dt) {
+    clock += dt;
+    for (let i = later.length - 1; i >= 0; i -= 1) {
+      if (clock >= later[i].at) {
+        const { fn } = later[i];
+        later.splice(i, 1);
+        fn();
+      }
+    }
+    if (!alive) return;
+    for (let i = 0; i < MAX; i += 1) {
+      const p = pool[i];
+      if (!p.on) continue;
+      if (p.delay > 0) {
+        p.delay -= dt;
+        continue;
+      }
+      p.t += dt;
+      if (p.t >= p.life) {
+        if (p.kind === K_SHELL && p.burst) shellBurst(p.x, p.y, p.burst);
+        p.on = false;
+        alive -= 1;
+        continue;
+      }
+      const k = Math.exp(-p.drag * dt);
+      p.vx *= k;
+      p.vy = p.vy * k + p.g * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      p.flip += p.vf * dt;
+      if (p.kind === K_CONFETTI) p.x += Math.sin(p.t * 3 + p.wob) * 30 * dt;
+      else if (p.kind === K_EMBER) p.x += Math.sin(p.t * 9 + p.wob) * 60 * dt;
+      else if (p.kind === K_SHELL && !lite && Math.random() < 0.9) {
+        const s = spawn(K_GLOW);
+        if (s) {
+          s.x = p.x; s.y = p.y; s.vx = rand(-20, 20); s.vy = rand(10, 60); s.g = 120; s.drag = 1;
+          s.life = rand(0.25, 0.45); s.img = glow(FX_COLORS.amber); s.size = rand(6, 12); s.size1 = 1;
+        }
+      }
+    }
+    dirty = true;
+  }
+
+  function render() {
+    if (!dirty) return;
+    dirty = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!alive) return;
+    // 第一遍：实心的彩带、金币
+    for (let i = 0; i < MAX; i += 1) {
+      const p = pool[i];
+      if (!p.on || p.delay > 0 || (p.kind !== K_CONFETTI && p.kind !== K_COIN)) continue;
+      const u = p.t / p.life;
+      ctx.globalAlpha = u > 0.8 ? (1 - u) / 0.2 : 1;
+      const f = Math.cos(p.flip);
+      const c = Math.cos(p.rot) * dpr;
+      const s = Math.sin(p.rot) * dpr;
+      if (p.kind === K_CONFETTI) {
+        ctx.setTransform(c, s, -s * f, c * f, p.x * dpr, p.y * dpr);
+        ctx.fillStyle = f > 0 ? p.color : p.shade;
+        ctx.fillRect(-p.size / 2, -p.size * p.w / 2, p.size, p.size * p.w);
+      } else {
+        ctx.setTransform(c * f, s * f, -s, c, p.x * dpr, p.y * dpr);
+        ctx.drawImage(coinSprite, -p.size / 2, -p.size / 2, p.size, p.size);
+      }
+    }
+    // 第二遍：相加混合的光
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < MAX; i += 1) {
+      const p = pool[i];
+      if (!p.on || p.delay > 0 || p.kind === K_CONFETTI || p.kind === K_COIN) continue;
+      const u = p.t / p.life;
+      if (p.kind === K_SPARK) {
+        const sp = Math.hypot(p.vx, p.vy);
+        const len = Math.max(6, sp * p.len) * dpr;
+        const ca = p.vx / (sp || 1);
+        const sa = p.vy / (sp || 1);
+        const w = p.w * dpr * (1 - u * 0.5);
+        ctx.globalAlpha = u < 0.7 ? 1 : (1 - u) / 0.3;
+        ctx.setTransform(ca * len, sa * len, -sa * w, ca * w, p.x * dpr, p.y * dpr);
+        ctx.drawImage(p.img, -1, -0.5, 1, 1);
+      } else if (p.kind === K_RING) {
+        const e = 1 - (1 - u) ** 3;
+        const r = (p.size + (p.size1 - p.size) * e) * dpr;
+        ctx.setTransform(1, 0, 0, p.flip || 1, p.x * dpr, p.y * dpr);
+        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.lineWidth = p.w * (1 - u * 0.7) * dpr;
+        ctx.strokeStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, TAU);
+        ctx.stroke();
+      } else if (p.kind === K_FLARE) {
+        const e = u < 0.18 ? u / 0.18 : 1 - (u - 0.18) / 0.82;
+        const s = (p.size + (p.size1 - p.size) * Math.min(1, u * 2.2)) * dpr;
+        const c = Math.cos(p.rot);
+        const si = Math.sin(p.rot);
+        ctx.globalAlpha = Math.max(0, e);
+        ctx.setTransform(c * s, si * s, -si * s, c * s, p.x * dpr, p.y * dpr);
+        ctx.drawImage(p.img, -0.5, -0.5, 1, 1);
+      } else {
+        // 光点 / 火星 / 烟花弹头
+        const s = (p.size + (p.size1 - p.size) * u) * dpr;
+        ctx.globalAlpha = p.kind === K_SHELL ? 1 : u < 0.6 ? 1 : (1 - u) / 0.4;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(p.img, p.x * dpr - s / 2, p.y * dpr - s / 2, s, s);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function clear() {
+    for (let i = 0; i < MAX; i += 1) pool[i].on = false;
+    alive = 0;
+    later.length = 0;
+    chargeAcc = 0;
+    dirty = true;
+  }
+
+  return {
+    tier, resize, update, render, clear, charge, release, score, burst, ring, star, confetti, coins, shell, embers,
+    get alive() { return alive; },
+    get budget() { return MAX; },
+    get lite() { return lite; },
+    setLite(on) {
+      if (tier !== 'high' || on === lite) return;
+      lite = on;
+      many = on ? 0.42 : 1;
+      cap = on ? FX_BUDGET.low : MAX;
+    },
+  };
+}

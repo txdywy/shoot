@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=18" />
+  <link rel="stylesheet" href="css/style.css?v=20" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -156,7 +156,8 @@
 
   <!-- 比赛 HUD -->
   <div id="hud" class="hud">
-    <div class="court-light" id="courtLight" aria-hidden="true"><i></i><i></i></div>
+    <div class="fx-flash" id="fxFlash" aria-hidden="true"></div>
+    <div class="fx-rays" id="fxRays" aria-hidden="true"></div>
     <div class="hud-top">
       <button class="icon-btn small" id="pauseBtn" aria-label="暂停">❚❚</button>
       <div class="hud-score">
@@ -178,45 +179,24 @@
     <div class="hud-jersey"><div id="hudPortrait" class="hud-portrait" aria-hidden="true"></div><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
     <div class="hud-streak" id="hudStreak"></div>
     <div class="meter" id="meter" aria-hidden="true">
-      <div class="meter-bank"><i></i><i></i><i></i><i></i></div>
+      <div class="meter-halo"></div>
       <div class="meter-track" id="meterTrack">
-        <div class="meter-zone" id="meterZone"></div>
-        <div class="meter-fill" id="meterFill"></div>
-        <div class="meter-current"></div>
         <div class="meter-ticks"></div>
+        <div class="meter-zone" id="meterZone"><i></i></div>
+        <div class="meter-fill" id="meterFill"><div class="meter-energy"></div></div>
         <div class="meter-perfect" id="meterPerfect"></div>
-        <div class="meter-tip"></div>
         <div class="meter-mark" id="meterMark"></div>
       </div>
-      <div class="meter-chargefx">
-        <i class="charge-cue ignite"></i><i class="charge-cue gather"></i>
-        <i class="charge-cue surge"></i><i class="charge-cue sweet"></i>
-        <i class="charge-cue over"></i><i class="charge-cue fall"></i>
-      </div>
-      <div class="meter-impact">
-        <div class="meter-bloom"></div>
-        <svg class="meter-burst" viewBox="-64 -64 128 128" focusable="false">
-          <circle class="meter-ring meter-ring-gold" r="37"/>
-          <circle class="meter-ring meter-ring-mint" r="31"/>
-          <circle class="meter-ring meter-ring-violet" r="42" stroke-dasharray="11 6 2 6"/>
-          <path class="meter-sparks" d="M-46-1h-19M46 1h19M0-38v-19M0 38v19M-28-26l-12-11M29-27l14-13M-25 28l-9 11M29 27l11 10M-12-37l-2-10M13 38l3 9M38-12l10-3M-39 12l-9 3"/>
-          <path class="meter-flare" d="M0-29 4-5 29 0 4 5 0 29-4 5-29 0-4-5Z"/>
-          <path class="meter-embers" d="M-44-21l2-3 2 3-2 3ZM-19-54l2-4 2 4-2 4ZM34-43l3-4 3 4-3 4ZM49-20l3-3 3 3-3 3ZM44 18l2-3 2 3-2 3ZM23 50l2-4 2 4-2 4ZM-37 39l2-3 2 3-2 3ZM-51 12l2-3 2 3-2 3Z"/>
-        </svg>
-      </div>
+      <div class="meter-tip"><i></i></div>
+      <div class="meter-flash"></div>
     </div>
-    <div id="scoreFx" class="score-fx" aria-hidden="true" hidden></div>
-    <template id="scoreFxArt">
-      <div class="score-flare"></div>
-      <div class="score-firework left"></div><div class="score-firework right"></div>
-      <div class="score-firework encore"></div>
-      <svg class="score-confetti" viewBox="0 0 360 290" preserveAspectRatio="none" focusable="false">
-        <path d="M26 105l7 4-4 7-7-4ZM53 27l9 1-2 5-7-1ZM92 77l5-6 4 3-4 7ZM117 15l7 6-5 4-6-7ZM13 208l6-7 4 5-5 6ZM71 164l7-4 3 5-7 3ZM87 247l5-6 4 4-5 6ZM260 38l7-6 3 6-6 5ZM299 117l5 4-3 6-6-4ZM324 72l9 1-2 6-8-2ZM337 218l9-6 2 6-8 4Z"/>
-        <path d="M28 60l4-5 7 4-5 5ZM51 132l9 4-3 6-7-5ZM68 221l4 6-6 3-4-6ZM110 110l7 3-2 4-7-3ZM154 24l6 1-2 7-6-2ZM217 21l6-3 4 5-8 3ZM265 104l7-3 3 6-7 2ZM289 66l7 5-5 5-6-5ZM312 176l5-7 5 2-5 7ZM278 229l5 3-3 8-5-4Z"/>
-        <path d="M17 155l4-6 4 3-4 6ZM54 97l6-7 6 2-4 8ZM83 46l7-4 2 7-8 4ZM103 188l6 2-1 6-6-2ZM132 52l5-5 5 3-5 5ZM232 60l4 4-4 7-4-4ZM271 157l7-3 4 5-7 3ZM305 36l6-3 3 5-6 3ZM324 142l8-5 3 6-9 5ZM300 257l6-4 4 6-6 4Z"/>
-      </svg>
-      <div class="score-marquee"><span></span><b></b></div>
-    </template>
+    <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+    <div class="fx-banner" id="fxBanner" aria-hidden="true" hidden>
+      <div class="fx-eyebrow"></div>
+      <div class="fx-title"></div>
+      <div class="fx-sub"></div>
+    </div>
+    <div class="fx-plus" id="fxPlus" aria-hidden="true"></div>
     <div id="swipeGuide" class="swipe-guide" hidden></div>
     <svg id="aimArc" class="aim-arc" aria-hidden="true" focusable="false">
       <defs>
@@ -280,6 +260,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=26"></script>
+  <script type="module" src="js/main.js?v=28"></script>
 </body>
 </html>
