@@ -71,8 +71,8 @@ const aimArc = $('aimArc');
 const aimArcPath = $('aimArcPath');
 const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
-const meterTrack = $('meterTrack');
 const courtLight = $('courtLight');
+const scoreFx = $('scoreFx');
 const swipeGuide = $('swipeGuide');
 function resize() {
   const w = window.innerWidth;
@@ -906,6 +906,7 @@ function stopGame() {
   world.handBall.visible = false;
   world.arms.reset();
   clearMeter();
+  clearScoreFx();
   $('countdown').innerHTML = '';
 }
 
@@ -924,6 +925,7 @@ function pause() {
   g.pausedAt = now();
   cancelHold(g);
   clearMeter();
+  clearScoreFx();
   show('pause');
   $('pause').querySelector('button').focus({preventScroll: true});
 }
@@ -1144,6 +1146,7 @@ function layoutMeter(g) {
   Object.assign($('meterPerfect').style, { bottom: `${sweet - 0.65}%`, height: '1.3%' });
   setMeterFill(0);
   $('meterMark').style.display = 'none';
+  meter.dataset.energy = 'ignite';
   meter.classList.add('show');
 }
 
@@ -1154,7 +1157,7 @@ function setMeterFill(pct) {
   const v = Math.round(pct * 10) / 10;
   if (v === meterPct) return;
   meterPct = v;
-  meterTrack.style.setProperty('--charge', String(v / 100));
+  meter.style.setProperty('--charge', String(v / 100));
 }
 
 function clearMeter() {
@@ -1162,22 +1165,20 @@ function clearMeter() {
   meter.classList.remove('show', 'perfect', 'good', 'bad');
   meter.removeAttribute('data-ready');
   meter.removeAttribute('data-energy');
+  meter.removeAttribute('data-release');
   courtLight.removeAttribute('data-light');
 }
 
 function updateChargeLights(g, phase, power, ready) {
-  // Three points on the rise; the landing phase has its own warm palette.
-  const energy = ready ? 'sweet' : phase === 'fall' ? 'fall'
-    : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : '';
-  if ((meter.dataset.energy || '') !== energy) {
-    if (energy) meter.dataset.energy = energy;
-    else meter.removeAttribute('data-energy');
-  }
+  const energy = ready ? 'sweet' : phase === 'fall' ? 'fall' : power > g.sweetHi ? 'over'
+    : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : 'ignite';
+  if (meter.dataset.energy !== energy) meter.dataset.energy = energy;
 }
 
-function showMeterResult(g, grade, ms, power = null) {
+function showMeterResult(g, grade, ms, power, visual = grade) {
   meter.removeAttribute('data-ready');
   meter.removeAttribute('data-energy');
+  meter.dataset.release = visual;
   if (grade === 'perfect') courtLight.dataset.light = 'perfect';
   if (power !== null) {
     meter.style.setProperty('--impact-at', `${Math.max(3, Math.min(97, power))}%`);
@@ -1551,7 +1552,7 @@ function shoot(g, hold, swipe = null) {
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.flying.push({ slot, shot, aimX: g.aimX, aimY: g.aimY, fall, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  g.flying.push({ slot, shot, perfectRelease: perfect, aimX: g.aimX, aimY: g.aimY, fall, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
 
@@ -1564,7 +1565,7 @@ function shoot(g, hold, swipe = null) {
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
   const cls = perfect ? 'perfect' : centered && ['perfect','good'].includes(judge.grade) ? 'good' : 'bad';
-  showMeterResult(g, cls, perfect ? 820 : 450, pct);
+  showMeterResult(g, cls, perfect ? 820 : 460, pct, fall ? 'late' : cls);
   const aimLabel = centered ? '' : ' · 准星偏离';
   const label = fall ? '下落出手' : judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade];
   feedback(label + aimLabel, cls);
@@ -1608,7 +1609,7 @@ function settleTimeout(g, at, frame = null) {
   resolveShot(g, { shot, phys: { made: false }, timeout: true });
   setMeterFill(0);
   meter.dataset.phase = 'timeout';
-  showMeterResult(g, 'bad', 400);
+  showMeterResult(g, 'bad', 420, 3, 'timeout');
   feedback('蓄力超时 · 下一球', 'bad');
   vibrate(12);
   prepareNextBall(g);
@@ -1651,6 +1652,31 @@ function moveCamera(g, to, instant = false) {
   g.camT = 0;
 }
 
+let scoreFxTimer = 0;
+function clearScoreFx() {
+  clearTimeout(scoreFxTimer);
+  if (scoreFx.hidden) return;
+  scoreFx.hidden = true;
+  scoreFx.removeAttribute('data-tier');
+  scoreFx.replaceChildren();
+}
+
+function celebrateMake(g, f) {
+  const tier = f.perfectRelease ? 'perfect' : f.phys.swish ? 'swish' : 'make';
+  const art = $('scoreFxArt').content.cloneNode(true);
+  const caption = tier === 'perfect' ? 'PERFECT' : tier === 'swish' ? 'SWISH' : 'BUCKET';
+  art.querySelector('.score-marquee span').textContent = caption;
+  art.querySelector('.score-marquee b').textContent = tier === 'perfect' ? '完美进球' : tier === 'swish' ? '空心入网' : '命中';
+  scoreFx.replaceChildren(art);
+  scoreFx.style.setProperty('--rim-y', `${Math.round(projectReticle().y)}px`);
+  scoreFx.dataset.tier = tier;
+  scoreFx.hidden = false;
+  clearTimeout(scoreFxTimer);
+  scoreFxTimer = setTimeout(() => {
+    if (app.game === g) clearScoreFx();
+  }, tier === 'perfect' ? 1180 : 850);
+}
+
 function resolveShot(g, f) {
   const made = f.phys.made;
   const s = app.shooter;
@@ -1678,6 +1704,7 @@ function resolveShot(g, f) {
     renderDots();
   }
   if (made) {
+    celebrateMake(g, f);
     const pts = f.shot.points;
     const sw = f.phys.swish;
     if (f.shot.practice) popup(sw ? '空心!' : '进了!', 'regular');
@@ -1734,6 +1761,7 @@ function finishRound(g) {
   g.finished = true;
   cancelHold(g);
   clearMeter();
+  clearScoreFx();
   world.handBall.visible = false;
   showHud(false);
   if (g.kind === 'practice') return;

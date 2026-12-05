@@ -99,25 +99,27 @@ async function checkMeter(page, mobile) {
       if (!g.holding) throw new Error('charge fixture did not start holding');
       const waitFrame = () => new Promise(requestAnimationFrame);
       const result = [];
-      for (const [p, falling] of [[.55,false],[.86,false],[1,false],[1,true]]) {
+      for (const [p, falling] of [[.12,false],[.55,false],[.86,false],[1,false],[2,false],[1,true]]) {
         g.swipe.active = true;
-        g.swipe.power = p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
+        g.swipe.power = p === 2 ? (1 + g.sweetHi) / 2 : p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
         g.swipe.lastLift = performance.now() / 1000 + (falling ? -.24 : 10);
         await waitFrame();
-        result.push([meter.dataset.energy, meter.hasAttribute('data-ready')]);
+        const cue = meter.querySelector('.charge-cue.' + meter.dataset.energy);
+        result.push([meter.dataset.energy, meter.hasAttribute('data-ready'), getComputedStyle(cue).display]);
       }
       input('pointercancel');
       result.push([meter.dataset.energy ?? null,meter.classList.contains('show')]);
       return result;
     });
-    assert.deepEqual(stages, [['gather',false],['surge',false],['sweet',true],['fall',false],[null,false]]);
+    assert.deepEqual(stages, [['ignite',false,'block'],['gather',false,'block'],['surge',false,'block'],
+      ['sweet',true,'block'],['over',false,'block'],['fall',false,'block'],[null,false]]);
   }
-  async function release(offTarget) {
+  async function release(offTarget, late = false) {
     await page.waitForFunction(() => {
       const g = window.__shoot.app.game;
       return g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
     });
-    return page.evaluate(({ mobile, offTarget }) => {
+    return page.evaluate(({ mobile, offTarget, late }) => {
       const { game:g } = window.__shoot.app;
       const panel = document.getElementById('meter');
       const impact = panel.querySelector('.meter-impact');
@@ -143,9 +145,9 @@ async function checkMeter(page, mobile) {
       if (mobile) {
         g.swipe.active = true;
         g.swipe.power = g.motion.plan.sweetPower;
-        g.swipe.lastLift = at / 1000;
+        g.swipe.lastLift = at / 1000 - (late ? .35 : 0);
       } else {
-        g.holdStart = at / 1000 - g.motion.plan.ideal;
+        g.holdStart = at / 1000 - (late ? (g.motion.plan.peak + g.motion.plan.land) / 2 : g.motion.plan.ideal);
       }
       send('up');
       return {
@@ -155,15 +157,17 @@ async function checkMeter(page, mobile) {
         spotlight: getComputedStyle(edge).display,
         layers: impact.getAnimations({subtree:true}).length,
         edgePointer: getComputedStyle(edge).pointerEvents,
-        charge: +document.getElementById('meterTrack').style.getPropertyValue('--charge'),
+        charge: +panel.style.getPropertyValue('--charge'),
+        grade: panel.dataset.release, flightPerfect: g.flying.at(-1)?.perfectRelease,
         pointer: getComputedStyle(panel).pointerEvents,
       };
-    }, { mobile, offTarget });
+    }, { mobile, offTarget, late });
   }
   const perfect = await release(false);
   assert.deepEqual([perfect.fresh, perfect.shots, perfect.perfect, perfect.caption, perfect.impact, perfect.pointer],
     [true,2,true,'完美出手','block','none']);
   assert.ok(perfect.charge > 0 && perfect.charge <= 1);
+  assert.equal(perfect.flightPerfect,true);
   assert.deepEqual([perfect.spotlight, perfect.layers, perfect.edgePointer],['block',7,'none']);
   if (process.env.SHOOT_CAPTURE_LIGHTS && mobile) {
     await page.evaluate(async () => {
@@ -180,16 +184,71 @@ async function checkMeter(page, mobile) {
     await page.evaluate(() => { window.__shoot.app.game.paused = false; });
   }
   const offTarget = await release(true);
-  assert.deepEqual([offTarget.shots,offTarget.perfect,offTarget.impact,offTarget.spotlight],[3,false,'none','none']);
+  assert.deepEqual([offTarget.shots,offTarget.flightPerfect,offTarget.impact,offTarget.spotlight,offTarget.grade,offTarget.layers],
+    [3,false,'block','none','bad',3]);
+  const late = await release(false,true);
+  assert.deepEqual([late.shots,late.flightPerfect,late.grade,late.caption,late.layers],
+    [4,false,'late','下落出手',3]);
   await page.emulateMedia({ reducedMotion:'reduce' });
   try {
     const quiet = await release(false);
     assert.deepEqual([quiet.fresh,quiet.shots,quiet.perfect,quiet.caption,quiet.impact,quiet.spotlight,quiet.layers],
-      [true,4,true,'完美出手','none','none',0]);
+      [true,5,true,'完美出手','none','none',0]);
     await page.waitForFunction(() => !document.getElementById('meter').classList.contains('show')
       && !document.getElementById('courtLight').hasAttribute('data-light'));
   } finally {
     await page.emulateMedia({ reducedMotion:'no-preference' });
+  }
+}
+
+// Feed a real ball through the existing physics and score resolution. Setting
+// its last approach makes rim/swish/miss deterministic without changing rules.
+async function checkScoreFx(page, mobile) {
+  const fx = page.locator('#scoreFx');
+  await page.evaluate(() => { for (const f of window.__shoot.app.game.flying) f.decided = true; });
+  const simulate = async (kind, perfectRelease = false) => {
+    await fx.waitFor({state:'hidden'});
+    return page.evaluate(async ({kind,perfectRelease}) => {
+      const {createBall,RIM_H} = await import('/js/shot.js');
+      const {app,world} = window.__shoot, g = app.game;
+      const start = {x:kind==='miss' ? 2 : 0, y:RIM_H+.008, z:0};
+      const phys = createBall(start,{x:0,y:-3,z:0});
+      if (kind==='make') { phys.swish=false; phys.touchedRim=true; }
+      if (kind==='miss') phys.belowRim = true;
+      const f = {slot:world.launch('regular',start),shot:{practice:true,type:'regular',points:0},
+        perfectRelease, phys, decided:false, acc:0, evIdx:0, life:0};
+      const before = g.practiceMade;
+      g.flying.push(f);
+      const end = performance.now()+4000;
+      while (!f.decided && performance.now()<end) await new Promise(requestAnimationFrame);
+      if (!f.decided) throw new Error('score fixture never resolved');
+      const el = document.getElementById('scoreFx');
+      return {
+        made: f.phys.made, delta:g.practiceMade-before, hidden:el.hidden, tier:el.dataset.tier,
+        caption:el.querySelector('.score-marquee span')?.textContent,
+        fireworks:[...el.querySelectorAll('.score-firework')].filter(n=>getComputedStyle(n).display!=='none').length,
+        confetti:el.querySelector('.score-confetti')?.getAnimations({subtree:true}).length ?? 0,
+        pointer:getComputedStyle(el).pointerEvents,
+      };
+    }, {kind,perfectRelease});
+  };
+  assert.deepEqual(await simulate('make'),{made:true,delta:1,hidden:false,tier:'make',caption:'BUCKET',fireworks:1,confetti:0,pointer:'none'});
+  assert.deepEqual(await simulate('swish'),{made:true,delta:1,hidden:false,tier:'swish',caption:'SWISH',fireworks:2,confetti:0,pointer:'none'});
+  assert.deepEqual(await simulate('miss',true),{made:false,delta:0,hidden:true,tier:undefined,caption:undefined,fireworks:0,confetti:0,pointer:'none'});
+  assert.deepEqual(await simulate('swish',true),{made:true,delta:1,hidden:false,tier:'perfect',caption:'PERFECT',fireworks:3,confetti:3,pointer:'none'});
+  if (process.env.SHOOT_CAPTURE_LIGHTS && mobile) {
+    await fx.evaluate(el=>{ for (const a of el.getAnimations({subtree:true})) { a.pause(); a.currentTime=310; } });
+    await page.screenshot({path:path.join(out,'perfect-bucket.png')});
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  try {
+    const reduced = await simulate('swish',true);
+    assert.deepEqual([reduced.caption,reduced.fireworks,reduced.confetti],['PERFECT',0,0]);
+    await page.locator('#pauseBtn').click();
+    assert.equal(await fx.getAttribute('hidden'),'');
+    await page.locator('#pause [data-action="resume"]').click();
+  } finally {
+    await page.emulateMedia({reducedMotion:'no-preference'});
   }
 }
 
@@ -411,7 +470,7 @@ async function run(viewport, label) {
       const f = g.flying.at(-1);
       return { power:power.power, charged:power.active, attempts:g.round.attempts,
         flew:g.flying.length>flyBefore, aimed:!expire && f?.aimX > activeAim + .6,
-        hint: document.getElementById('feedback').textContent };
+        hint: document.getElementById('feedback').textContent, release:document.getElementById('meter').dataset.release };
     }, expire);
     // Let the synthetic history fall strictly after readyAt.
     await page.waitForTimeout(225);
@@ -428,6 +487,7 @@ async function run(viewport, label) {
     assert.equal(timeout.attempts,5);
     assert.equal(timeout.flew,false);
     assert.equal(timeout.hint,'蓄力超时 · 下一球');
+    assert.equal(timeout.release,'timeout');
   }
 
   // 快进到时间结束
@@ -465,6 +525,7 @@ async function run(viewport, label) {
   await hold(page, t2);
   assert.equal(await page.evaluate(() => window.__shoot.app.game.practiceShots), 1);
   await checkMeter(page, Boolean(viewport.hasTouch));
+  await checkScoreFx(page, Boolean(viewport.hasTouch));
   // Restart through the UI to clear the prior ball, so a real bounce cannot
   // restart the same clip while the fixture is measuring its attack.
   await page.locator('#pauseBtn').click();
