@@ -101,7 +101,7 @@ async function checkMeter(page, mobile) {
       const result = [];
       for (const [p, falling] of [[.12,false],[.55,false],[.86,false],[1,false],[2,false],[1,true]]) {
         g.swipe.active = true;
-        g.swipe.power = p === 2 ? (1 + g.sweetHi) / 2 : p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
+        g.swipe.power = p === 2 ? 1 : p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
         g.swipe.lastLift = performance.now() / 1000 + (falling ? -.24 : 10);
         await waitFrame();
         const cue = meter.querySelector('.charge-cue.' + meter.dataset.energy);
@@ -109,10 +109,10 @@ async function checkMeter(page, mobile) {
       }
       input('pointercancel');
       result.push([meter.dataset.energy ?? null,meter.classList.contains('show')]);
-      return result;
+      return {rungs:result, fullPowerInBand:g.sweetHi>=1};
     });
-    assert.deepEqual(stages, [['ignite',false,'block'],['gather',false,'block'],['surge',false,'block'],
-      ['sweet',true,'block'],['over',false,'block'],['fall',false,'block'],[null,false]]);
+    assert.deepEqual(stages.rungs, [['ignite',false,'block'],['gather',false,'block'],['surge',false,'block'],
+      ['sweet',true,'block'],['over',stages.fullPowerInBand,'block'],['fall',false,'block'],[null,false]]);
   }
   async function release(offTarget, late = false) {
     await page.waitForFunction(() => {

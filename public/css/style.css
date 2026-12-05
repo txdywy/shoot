@@ -649,7 +649,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter[data-energy=over] .meter-fill {
   background:linear-gradient(90deg,#fff0,#fff8 48%,#fff0 78%),linear-gradient(0deg,#b23386,#ff6b5b 56%,#ffdc7e);
 }
-.meter[data-energy=over] .meter-tip::after { background:#fff3bb; box-shadow:0 0 9px #ff8341; }
+.meter[data-energy=over]:not([data-ready]) .meter-tip::after { background:#fff3bb; box-shadow:0 0 9px #ff8341; }
 .meter.show[data-release] .meter-impact { display:block; }
 .meter.show[data-release]:not(.perfect) .meter-burst { width:clamp(64px,19vw,106px); }
 .meter.show[data-release]:not(.perfect) .meter-bloom,
@@ -741,7 +741,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 @media (prefers-reduced-motion:reduce) {
   .meter .meter-chargefx,.meter.show[data-release] .meter-impact,
-  .score-fx :is(.score-flare,.score-firework,.score-confetti) { display:none; }
+  .score-fx[data-tier] :is(.score-flare,.score-firework,.score-confetti),
+  .score-fx[data-tier] .score-firework.encore { display:none; }
   .score-marquee { animation:none; }
 }
 

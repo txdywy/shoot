@@ -1170,8 +1170,10 @@ function clearMeter() {
 }
 
 function updateChargeLights(g, phase, power, ready) {
-  const energy = ready ? 'sweet' : phase === 'fall' ? 'fall' : power > g.sweetHi ? 'over'
-    : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : 'ignite';
+  // Full power deserves its own cue even for shooters whose timing band
+  // reaches the jump apex. Keep the real green timing indicator unchanged.
+  const energy = phase === 'fall' ? 'fall' : power >= 1 || power > g.sweetHi ? 'over'
+    : ready ? 'sweet' : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : 'ignite';
   if (meter.dataset.energy !== energy) meter.dataset.energy = energy;
 }
 
