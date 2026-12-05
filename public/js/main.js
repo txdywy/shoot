@@ -71,6 +71,7 @@ const aimArc = $('aimArc');
 const aimArcPath = $('aimArcPath');
 const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
+const meterTrack = $('meterTrack');
 const swipeGuide = $('swipeGuide');
 function resize() {
   const w = window.innerWidth;
@@ -903,7 +904,7 @@ function stopGame() {
   app.game = null;
   world.handBall.visible = false;
   world.arms.reset();
-  $('meter').classList.remove('show');
+  clearMeter();
   $('countdown').innerHTML = '';
 }
 
@@ -921,6 +922,7 @@ function pause() {
   g.paused = true;
   g.pausedAt = now();
   cancelHold(g);
+  clearMeter();
   show('pause');
   $('pause').querySelector('button').focus({preventScroll: true});
 }
@@ -1123,6 +1125,7 @@ function currentContext(g) {
 }
 
 function layoutMeter(g) {
+  clearMeter();
   const s = app.shooter;
   const ctx = g.shotContext;
   const zone = zoneFor(s, ctx);
@@ -1140,16 +1143,35 @@ function layoutMeter(g) {
   Object.assign($('meterPerfect').style, { bottom: `${sweet - 0.65}%`, height: '1.3%' });
   setMeterFill(0);
   $('meterMark').style.display = 'none';
-  $('meter').className = 'meter show';
+  meter.classList.add('show');
 }
 
-// 力度条用 transform 缩放，不改高度，避免每帧重排版
+// One CSS variable drives the fill and its leading edge through transforms.
 let meterPct = -1;
+let meterHide = 0;
 function setMeterFill(pct) {
   const v = Math.round(pct * 10) / 10;
   if (v === meterPct) return;
   meterPct = v;
-  $('meterFill').style.transform = `scaleY(${v / 100})`;
+  meterTrack.style.setProperty('--charge', String(v / 100));
+}
+
+function clearMeter() {
+  clearTimeout(meterHide);
+  meter.classList.remove('show', 'perfect', 'good', 'bad');
+  meter.removeAttribute('data-ready');
+}
+
+function showMeterResult(g, grade, ms, power = null) {
+  meter.removeAttribute('data-ready');
+  if (power !== null) {
+    meter.style.setProperty('--impact-at', `${Math.max(3, Math.min(97, power))}%`);
+  }
+  meter.classList.add('show', grade);
+  clearTimeout(meterHide);
+  meterHide = setTimeout(() => {
+    if (app.game === g && !g.holding) clearMeter();
+  }, ms);
 }
 
 function getStamina(g) {
@@ -1275,7 +1297,7 @@ function cancelHold(g) {
   g.holding = false;
   g.motion = null;
   clearInput(g);
-  $('meter').classList.remove('show');
+  clearMeter();
 }
 
 function swipePoseTime(frame, plan) {
@@ -1527,10 +1549,7 @@ function shoot(g, hold, swipe = null) {
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
   const cls = perfect ? 'perfect' : centered && ['perfect','good'].includes(judge.grade) ? 'good' : 'bad';
-  m.classList.add(cls);
-  setTimeout(() => {
-    if (app.game === g && !g.holding) m.classList.remove('show');
-  }, 450);
+  showMeterResult(g, cls, perfect ? 590 : 450, pct);
   const aimLabel = centered ? '' : ' · 准星偏离';
   const label = fall ? '下落出手' : judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade];
   feedback(label + aimLabel, cls);
@@ -1573,11 +1592,8 @@ function settleTimeout(g, at, frame = null) {
   const shot = takeHeldBall(g);
   resolveShot(g, { shot, phys: { made: false }, timeout: true });
   setMeterFill(0);
-  meter.classList.add('show', 'bad');
   meter.dataset.phase = 'timeout';
-  setTimeout(() => {
-    if (app.game === g && !g.holding) meter.classList.remove('show');
-  }, 400);
+  showMeterResult(g, 'bad', 400);
   feedback('蓄力超时 · 下一球', 'bad');
   vibrate(12);
   prepareNextBall(g);
@@ -1702,6 +1718,7 @@ function finishRound(g) {
   if (g.finished) return;
   g.finished = true;
   cancelHold(g);
+  clearMeter();
   world.handBall.visible = false;
   showHud(false);
   if (g.kind === 'practice') return;
@@ -1896,7 +1913,11 @@ function stepGame(g, dt) {
     const hold = Math.max(0, at - g.holdStart);
     const phase = (swipe ? swipe.fall > 0 : hold >= plan.peak) ? 'fall' : 'rise';
     if (meter.dataset.phase !== phase) meter.dataset.phase = phase;
-    setMeterFill(100 * (swipe?.power ?? jumpCharge(hold, plan)));
+    const power = swipe?.power ?? jumpCharge(hold, plan);
+    setMeterFill(100 * power);
+    const ready = phase === 'rise' && (!swipe || swipe.active)
+      && power >= g.sweetLo && power <= g.sweetHi;
+    if (meter.hasAttribute('data-ready') !== ready) meter.toggleAttribute('data-ready', ready);
     if (swipe) updateSwipeGuide(g, swipe);
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
