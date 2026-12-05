@@ -3,7 +3,9 @@ import { createTeamMark } from './team-marks.js';
 import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
-import { createWorld } from './scene.js';
+import { createWorld } from './scene.js?v=3';
+import { createFx, detectFxTier } from './fx.js';
+import { planCelebration, rackSweep } from './celebrate.js';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
   Round, buildSpots, ROUND_SECONDS, TIEBREAK_SECONDS, qualify, finalOrder, champion, rank,
@@ -71,8 +73,16 @@ const aimArc = $('aimArc');
 const aimArcPath = $('aimArcPath');
 const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
-const courtLight = $('courtLight');
-const scoreFx = $('scoreFx');
+const fxCanvas = $('fxCanvas');
+const fxBanner = $('fxBanner');
+const fxFlash = $('fxFlash');
+const fxRays = $('fxRays');
+const fxPlus = $('fxPlus');
+// 2D 粒子层：手机上自动降档，系统开了“减少动态效果”就不放粒子
+const fx = createFx(fxCanvas, { tier: detectFxTier(window) });
+fx.resize(viewportW, viewportH);
+let meterRect = null;
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const swipeGuide = $('swipeGuide');
 function resize() {
   const w = window.innerWidth;
@@ -80,6 +90,8 @@ function resize() {
   viewportW = w;
   viewportH = h;
   world.resize(w, h);
+  fx.resize(w, h);
+  meterRect = null;
   focalY = h / (2 * Math.tan(camera.fov * Math.PI / 360));
 }
 window.addEventListener('resize', resize);
@@ -906,7 +918,7 @@ function stopGame() {
   world.handBall.visible = false;
   world.arms.reset();
   clearMeter();
-  clearScoreFx();
+  clearCelebration();
   $('countdown').innerHTML = '';
 }
 
@@ -925,7 +937,7 @@ function pause() {
   g.pausedAt = now();
   cancelHold(g);
   clearMeter();
-  clearScoreFx();
+  clearCelebration();
   show('pause');
   $('pause').querySelector('button').focus({preventScroll: true});
 }
@@ -1148,6 +1160,17 @@ function layoutMeter(g) {
   $('meterMark').style.display = 'none';
   meter.dataset.energy = 'ignite';
   meter.classList.add('show');
+  meterRect = null;
+}
+
+// 蓄力槽在屏幕上的位置（每球量一次），粒子从能量柱顶端冒出来
+function meterTip(power) {
+  if (!meterRect) {
+    const r = $('meterTrack').getBoundingClientRect();
+    if (!r.height) return null;
+    meterRect = { x: r.left + r.width / 2, bottom: r.bottom, h: r.height };
+  }
+  return { x: meterRect.x, y: meterRect.bottom - meterRect.h * Math.max(0, Math.min(1, power)) };
 }
 
 // One CSS variable drives the fill and its leading edge through transforms.
@@ -1166,7 +1189,6 @@ function clearMeter() {
   meter.removeAttribute('data-ready');
   meter.removeAttribute('data-energy');
   meter.removeAttribute('data-release');
-  courtLight.removeAttribute('data-light');
 }
 
 function updateChargeLights(g, phase, power, ready) {
@@ -1175,15 +1197,17 @@ function updateChargeLights(g, phase, power, ready) {
   const energy = phase === 'fall' ? 'fall' : power >= 1 || power > g.sweetHi ? 'over'
     : ready ? 'sweet' : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : 'ignite';
   if (meter.dataset.energy !== energy) meter.dataset.energy = energy;
+  return energy;
 }
 
 function showMeterResult(g, grade, ms, power, visual = grade) {
   meter.removeAttribute('data-ready');
   meter.removeAttribute('data-energy');
   meter.dataset.release = visual;
-  if (grade === 'perfect') courtLight.dataset.light = 'perfect';
   if (power !== null) {
     meter.style.setProperty('--impact-at', `${Math.max(3, Math.min(97, power))}%`);
+    const tip = meterTip(power / 100);
+    if (tip) fx.release(tip.x, tip.y, visual);
   }
   meter.classList.add('show', grade);
   clearTimeout(meterHide);
@@ -1554,7 +1578,9 @@ function shoot(g, hold, swipe = null) {
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
-  g.flying.push({ slot, shot, perfectRelease: perfect, aimX: g.aimX, aimY: g.aimY, fall, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
+  const trail = perfect ? (g.streak >= 5 ? 'fire' : 'gold') : g.streak >= 3 ? 'fire' : null;
+  const clutch = g.kind !== 'practice' && g.round.timeLeft <= 3;
+  g.flying.push({ slot, shot, perfectRelease: perfect, trail, clutch, aimX: g.aimX, aimY: g.aimY, fall, phys: createBall(from, velocity, spin), acc: 0, decided: false, evIdx: 0, judge, life: 0 });
   world.handBall.visible = false;
   updateStamina(g);
 
@@ -1654,33 +1680,156 @@ function moveCamera(g, to, instant = false) {
   g.camT = 0;
 }
 
-let scoreFxTimer = 0;
-function clearScoreFx() {
-  clearTimeout(scoreFxTimer);
-  if (scoreFx.hidden) return;
-  scoreFx.hidden = true;
-  scoreFx.removeAttribute('data-tier');
-  scoreFx.replaceChildren();
+// ---------- 进球庆祝 ----------
+// celebrate.js 决定这一球放多大（1~5 档），这里把它分给各个图层：
+// 篮筐 3D 光效、2D 粒子、大字标题、屏幕边缘光、旋转光芒、镜头冲击、大屏和震动。
+const FLASHES = [0, 4, 6, 10, 14, 20];
+const BANNER_KIND = { swish: 'swish', money: 'money', deep: 'deep', fire: 'fire', legend: 'legend', buzzer: 'buzzer' };
+const RAY_COLOR = { swish: '#7ff4ff55', money: '#ff6a8a55', deep: '#8dff6e50', fire: '#ff7a2a60', legend: '#d59bff60', buzzer: '#ff4a4a60' };
+const rimV = new THREE.Vector3();
+let fxTimers = [];
+let bigRestore = false;
+const punch = { t: 0, dur: 0, amp: 0, zoom: 1 };
+
+function fxLater(ms, fn) {
+  fxTimers.push(setTimeout(fn, ms));
+}
+
+// 重新播放一个 CSS 动画：先拿掉开关，读一次布局，再打开
+function replay(el, attr, value = '') {
+  el.removeAttribute(attr);
+  void el.offsetWidth;
+  el.setAttribute(attr, value);
+}
+
+function clearCelebration() {
+  fxTimers.forEach(clearTimeout);
+  fxTimers = [];
+  fx.clear();
+  fx.render();
+  world.hoopFx?.reset();
+  fxBanner.hidden = true;
+  fxFlash.removeAttribute('data-flash');
+  fxRays.removeAttribute('data-on');
+  fxPlus.removeAttribute('data-on');
+  endPunch();
+  if (bigRestore) {
+    bigRestore = false;
+    bigScreen();
+  }
+}
+
+function rimOnScreen() {
+  rimV.set(0, RIM_H, 0);
+  const d = camera.position.distanceTo(rimV);
+  rimV.project(camera);
+  const r = (RIM_R / Math.max(1, d)) * focalY * camera.zoom;
+  return { x: (rimV.x + 1) / 2 * viewportW, y: (1 - rimV.y) / 2 * viewportH, r: Math.max(12, Math.min(90, r)) };
 }
 
 function celebrateMake(g, f) {
-  const tier = f.perfectRelease ? 'perfect' : f.phys.swish ? 'swish' : 'make';
-  const art = $('scoreFxArt').content.cloneNode(true);
-  const caption = tier === 'perfect' ? 'PERFECT' : tier === 'swish' ? 'SWISH' : 'BUCKET';
-  art.querySelector('.score-marquee span').textContent = caption;
-  const label = tier === 'perfect' ? '完美进球' : tier === 'swish' ? '空心入网' : '命中';
-  const shotBonus = f.shot.type === 'money' ? '花球' : f.shot.type === 'deep' ? '超远' : '';
-  art.querySelector('.score-marquee b').textContent = f.shot.practice ? label
-    : [`+${f.shot.points} 分`,shotBonus,label].filter(Boolean).join(' · ');
-  $('popups').replaceChildren();
-  scoreFx.replaceChildren(art);
-  scoreFx.style.setProperty('--rim-y', `${Math.round(projectReticle().y)}px`);
-  scoreFx.dataset.tier = tier;
-  scoreFx.hidden = false;
-  clearTimeout(scoreFxTimer);
-  scoreFxTimer = setTimeout(() => {
-    if (app.game === g) clearScoreFx();
-  }, tier === 'perfect' ? 1180 : 850);
+  const s = app.shooter;
+  const plan = planCelebration({
+    made: true,
+    perfectRelease: f.perfectRelease,
+    swish: !!f.phys.swish,
+    type: f.shot.type,
+    points: f.shot.points,
+    practice: !!f.shot.practice,
+    streak: g.streak,
+    rack: f.shot.practice ? null : rackSweep(g.round, f.shot),
+    buzzer: !f.shot.practice && g.over,
+    clutch: !!f.clutch,
+    shooter: s && { id: s.id, colors: s.colors, nameEn: s.nameEn },
+  });
+  if (!plan) return null;
+  const rim = rimOnScreen();
+  fx.score(plan, rim);
+  world.hoopFx?.play(plan.hoop);
+
+  // 大字标题
+  fxBanner.hidden = true;
+  fxBanner.className = `fx-banner l${plan.level}`;
+  fxBanner.dataset.kind = BANNER_KIND[plan.kind] || 'gold';
+  fxBanner.querySelector('.fx-eyebrow').textContent = plan.eyebrow;
+  const title = fxBanner.querySelector('.fx-title');
+  title.textContent = plan.title;
+  title.dataset.text = plan.title;
+  fxBanner.querySelector('.fx-sub').textContent = plan.sub;
+  void fxBanner.offsetWidth;
+  fxBanner.hidden = false;
+  fxLater(plan.holdMs, () => fxBanner.classList.add('out'));
+  fxLater(plan.holdMs + 340, () => { fxBanner.hidden = true; });
+
+  // +N 飞向比分牌
+  if (!f.shot.practice) {
+    const box = $('hudScore').getBoundingClientRect();
+    fxPlus.textContent = `+${f.shot.points}`;
+    fxPlus.classList.toggle('money', f.shot.type === 'money');
+    fxPlus.style.setProperty('--x', `${Math.round(rim.x)}px`);
+    fxPlus.style.setProperty('--y', `${Math.round(rim.y - rim.r * 1.6)}px`);
+    fxPlus.style.setProperty('--dx', `${Math.round(box.left + box.width / 2 - rim.x)}px`);
+    fxPlus.style.setProperty('--dy', `${Math.round(box.top + box.height / 2 - rim.y + rim.r * 1.6)}px`);
+    replay(fxPlus, 'data-on');
+    fxLater(1050, () => fxPlus.removeAttribute('data-on'));
+  }
+
+  // 3 档以上：屏幕边缘光、篮筐后旋转光芒、镜头冲击、大屏换字
+  if (plan.flash) {
+    replay(fxFlash, 'data-flash', plan.flash);
+    fxLater(1600, () => fxFlash.removeAttribute('data-flash'));
+  }
+  if (plan.rays && fx.tier === 'high') {
+    fxRays.style.setProperty('--x', `${Math.round(rim.x)}px`);
+    fxRays.style.setProperty('--y', `${Math.round(rim.y)}px`);
+    fxRays.style.setProperty('--ray', RAY_COLOR[plan.kind] || '#ffd76a66');
+    fxRays.style.setProperty('--dur', `${(1 + plan.level * 0.2).toFixed(1)}s`);
+    replay(fxRays, 'data-on');
+    fxLater(1000 + plan.level * 200, () => fxRays.removeAttribute('data-on'));
+  }
+  if (plan.shake && fx.tier !== 'min') startPunch(plan.shake, plan.zoom, 0.35 + plan.level * 0.08);
+  if (plan.jumbotron) {
+    world.drawBig(...plan.jumbotron);
+    bigRestore = true;
+    fxLater(2600, () => {
+      bigRestore = false;
+      bigScreen();
+    });
+  }
+  if (plan.vibrate) vibrate(plan.vibrate);
+  g.celebrateUntil = now() + plan.holdMs / 1000 + 0.35;
+  return plan;
+}
+
+// 镜头冲击：轻微抖动 + 一下推近。手里有球在瞄准时不抖，免得准星对不上
+function startPunch(amp, zoom, dur) {
+  punch.t = 0;
+  punch.dur = dur;
+  punch.amp = amp;
+  punch.zoom = zoom;
+}
+function endPunch() {
+  punch.dur = 0;
+  if (camera.zoom !== 1) {
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
+  }
+}
+function applyPunch(g, dt) {
+  if (!punch.dur) return;
+  punch.t += dt;
+  const k = punch.t / punch.dur;
+  if (k >= 1 || g.holding) {
+    endPunch();
+    return;
+  }
+  const decay = (1 - k) ** 2;
+  const a = punch.amp * decay;
+  camera.rotateX(Math.sin(punch.t * 63) * a);
+  camera.rotateY(Math.sin(punch.t * 47 + 1.3) * a * 0.8);
+  const z = 1 + (punch.zoom - 1) * (k < 0.14 ? k / 0.14 : ((1 - k) / 0.86) ** 2);
+  camera.zoom = z;
+  camera.updateProjectionMatrix();
 }
 
 function resolveShot(g, f) {
@@ -1710,10 +1859,10 @@ function resolveShot(g, f) {
     renderDots();
   }
   if (made) {
-    celebrateMake(g, f);
+    const plan = celebrateMake(g, f);
     if (f.shot.type !== 'regular' && !f.shot.practice) sfx.money();
     sfx.cheer(f.shot.type !== 'regular' || g.streak >= 4);
-    world.burstFlashes(f.shot.type === 'regular' ? 4 : 10);
+    world.burstFlashes(Math.max(f.shot.type === 'regular' ? 4 : 10, FLASHES[plan?.level || 0]));
     world.setCheer(f.shot.type !== 'regular' || g.streak >= 4 ? 1 : 0.55);
   } else {
     if (!f.timeout) missPopup(f.phys.touchedRim ? '弹框而出' : '没进');
@@ -1733,6 +1882,9 @@ function resolveShot(g, f) {
   } else {
     el.classList.remove('show');
   }
+  if (g.streak >= 8) el.dataset.level = '3';
+  else if (g.streak >= 5) el.dataset.level = '2';
+  else el.removeAttribute('data-level');
 }
 
 function handleEvents(g, f) {
@@ -1761,7 +1913,7 @@ function finishRound(g) {
   g.finished = true;
   cancelHold(g);
   clearMeter();
-  clearScoreFx();
+  clearCelebration();
   world.handBall.visible = false;
   showHud(false);
   if (g.kind === 'practice') return;
@@ -1827,7 +1979,13 @@ function frame(t) {
   }
   world.update(dt);
   world.render();
-  if (g && !g.finished) world.quality.sample(frameGap, t);
+  fx.update(dt);
+  fx.render();
+  if (g && !g.finished) {
+    world.quality.sample(frameGap, t);
+    // 手机上 3D 已经降清晰度说明吃力了，粒子也跟着减量
+    fx.setLite(COARSE && world.quality.level < 1.5);
+  }
   if (stats) stats(t);
 }
 
@@ -1961,7 +2119,9 @@ function stepGame(g, dt) {
     const ready = phase === 'rise' && (!swipe || swipe.active)
       && power >= g.sweetLo && power <= g.sweetHi;
     if (meter.hasAttribute('data-ready') !== ready) meter.toggleAttribute('data-ready', ready);
-    updateChargeLights(g, phase, power, ready);
+    const energy = updateChargeLights(g, phase, power, ready);
+    const tip = meterTip(power);
+    if (tip) fx.charge(tip.x, tip.y, power, energy, dt);
     if (swipe) updateSwipeGuide(g, swipe);
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;
@@ -1985,6 +2145,7 @@ function stepGame(g, dt) {
   world.armPose.hp = hp;
   world.armPose.d = HAND_D;
   placeCamera(motionCamera(camTmp, g.camPos, mo, stepBob));
+  applyPunch(g, dt);
   if (g.holding) {
     showReticle(g, projectReticle());
     const hold = swipe ? swipePoseTime(swipe, g.motion.plan) : Math.max(0, at - g.holdStart);
@@ -2001,6 +2162,7 @@ function stepGame(g, dt) {
     }
     handleEvents(g, f);
     world.placeFlying(f.slot, f.phys.p, f.phys.w, dt);
+    if (f.trail && !f.decided) world.hoopFx?.trail(f.slot, f.trail, dt);
     if (f.slot.mesh.scale.x < 1) f.slot.mesh.scale.setScalar(Math.min(1, f.slot.mesh.scale.x + dt * 3.5));
     if (!f.decided && isDecided(f.phys)) {
       f.decided = true;
@@ -2019,7 +2181,7 @@ function stepGame(g, dt) {
   if (g.kind !== 'practice' && !g.finished) {
     const allDecided = g.flying.every((f) => f.decided);
     if ((g.over || g.round.allTaken) && allDecided) {
-      if (!g.endAt) g.endAt = now() + (g.over ? 0.9 : 1.3);
+      if (!g.endAt) g.endAt = Math.max(now() + (g.over ? 0.9 : 1.3), g.celebrateUntil || 0);
       if (g.round.allTaken && !g.over) {
         g.over = true;
         g.round.over = true;
@@ -2043,4 +2205,4 @@ requestAnimationFrame(() => {
 });
 
 // 给自动化测试用
-window.__shoot = { app, world, RIM_H, SHOOTERS };
+window.__shoot = { app, world, RIM_H, SHOOTERS, fx, celebrate: celebrateMake };
