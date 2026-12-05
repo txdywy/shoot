@@ -209,6 +209,7 @@ async function checkScoreFx(page, mobile) {
       const {createBall,RIM_H} = await import('/js/shot.js');
       const {app,world,fx} = window.__shoot, g = app.game;
       g.streak = streak;
+      fx.clear(); // 只数这一球放出的粒子
       const start = {x:kind==='miss' ? 2 : 0, y:RIM_H+.008, z:0};
       const phys = createBall(start,{x:0,y:-3,z:0});
       if (kind==='make') { phys.swish=false; phys.touchedRim=true; }
