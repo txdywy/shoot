@@ -205,13 +205,14 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
   }
 
   // ---------- 播放 ----------
-  const anim = { t: 99, level: 0, color: new THREE.Color(), pillar: false };
+  const anim = { t: 99, level: 0, color: new THREE.Color(), pillar: false, fade: 1 };
   const rimBase = rimMat ? rimMat.emissive.clone() : null;
   const netBase = net ? net.material.color.clone() : null;
   let ledT = 0;
   function play(hoop) {
     if (!hoop) return;
     anim.t = 0;
+    anim.fade = 1;
     anim.level = hoop.level;
     anim.pillar = !!hoop.pillar;
     anim.color.setHex(hoop.color);
@@ -232,22 +233,28 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
     // 筐口、冲击波、光柱、星芒
     if (anim.t < 2) {
       anim.t += dt;
+      // 玩家开始下一球时，光柱、星芒、光环在 0.15 秒内淡掉
+      if (anim.fade < 1) {
+        anim.fade = Math.max(0, anim.fade - dt / 0.15);
+        if (anim.fade <= 0) anim.t = 2;
+      }
+      const F = anim.fade;
       const t = anim.t;
       const L = anim.level;
-      glow.material.opacity = Math.max(0, 1 - t / 0.75);
+      glow.material.opacity = Math.max(0, 1 - t / 0.75) * F;
       glow.scale.setScalar(1 + t * 0.4);
       if (glow.material.opacity <= 0) glow.visible = false;
       if (shock.visible) {
         const u = Math.min(1, t / (0.5 + L * 0.06));
         shock.scale.setScalar(1 + (1 - (1 - u) ** 3) * (2 + L * 1.1));
-        shock.material.opacity = (1 - u) * 0.9;
+        shock.material.opacity = (1 - u) * 0.9 * F;
         if (u >= 1) shock.visible = false;
       }
       if (beam.visible) {
         const grow = Math.min(1, t / 0.22);
         beam.scale.set(1 + t * 0.35, 0.15 + 0.85 * (1 - (1 - grow) ** 2), 1 + t * 0.35);
         beam.rotation.y += dt * 1.6;
-        beam.material.opacity = t < 0.15 ? 1 : Math.max(0, 1 - (t - 0.15) / (0.75 + L * 0.12));
+        beam.material.opacity = (t < 0.15 ? 1 : Math.max(0, 1 - (t - 0.15) / (0.75 + L * 0.12))) * F;
         if (beam.material.opacity <= 0) beam.visible = false;
       }
       if (flare.visible) {
@@ -255,15 +262,16 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
         const s = (u < 0.2 ? u / 0.2 : 1) * (1.4 + L * 0.5);
         flare.scale.set(s * 1.6, s, 1);
         flare.material.rotation += dt * 0.8;
-        flare.material.opacity = Math.max(0, u < 0.2 ? 1 : 1 - (u - 0.2) / 0.8);
+        flare.material.opacity = Math.max(0, u < 0.2 ? 1 : 1 - (u - 0.2) / 0.8) * F;
         if (u >= 1) flare.visible = false;
       }
+      if (F <= 0) [glow, shock, beam, flare].forEach((m) => { m.visible = false; });
       if (rimMat) {
-        const k = Math.max(0, 1 - t / 0.6);
+        const k = Math.max(0, 1 - t / 0.6) * F;
         rimMat.emissive.copy(rimBase).lerp(anim.color, k * 0.9);
       }
       if (net) {
-        const k = Math.max(0, 1 - t / 0.9);
+        const k = Math.max(0, 1 - t / 0.9) * F;
         net.material.color.copy(netBase).lerp(anim.color, k);
       }
     }
@@ -320,8 +328,12 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
     ledT = 0;
   }
 
+  function calm() {
+    if (anim.t < 2 && anim.fade >= 1) anim.fade = 0.999;
+  }
+
   return {
-    play, trail, update, reset, sparks,
+    play, trail, update, reset, sparks, calm,
     objects: [glow, shock, beam, flare, points],
     textures: [dotTex, ringTex, beamTex, starTex],
     get alive() { return alive; },

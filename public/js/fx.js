@@ -46,6 +46,9 @@ const K_CONFETTI = 5;
 const K_COIN = 6;
 const K_SHELL = 7;
 const K_EMBER = 8;
+const K_RAYS = 9;
+const CALM = 0.15;
+const K_VIGNETTE = 10;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[(Math.random() * list.length) | 0];
@@ -65,8 +68,27 @@ function makeCanvas(w, h) {
   return c;
 }
 
+// 预画好的贴图转成 ImageBitmap：手机上 drawImage 它最快（不用每帧再从画布拷一次）
+function sprite(w, h, draw) {
+  const c = makeCanvas(w, h);
+  draw(c.getContext('2d'), w, h);
+  if (typeof c.transferToImageBitmap === 'function') {
+    try { return c.transferToImageBitmap(); } catch (e) { /* 退回画布 */ }
+  }
+  return c;
+}
+
+// 屏幕边缘光的几种颜色（中间透明，四周泛光）
+const VIGNETTES = {
+  gold: [[0.4, '#ffbe3a00'], [0.72, '#ffbe3a55'], [1, '#ff8a0099']],
+  fire: [[0.38, '#ff6a1a00'], [0.7, '#ff6a1a66'], [1, '#ff2a00aa']],
+  red: [[0, '#ffffff22'], [0.4, '#ff3b3b00'], [0.7, '#ff3b3b66'], [1, '#d0001aaa']],
+  white: [[0, '#ffffff55'], [0.4, '#fff3c844'], [0.72, '#ffd23f77'], [1, '#ff9a00aa']],
+};
+
 export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   const ctx = canvas.getContext('2d');
+  const coarse = typeof win.matchMedia === 'function' && win.matchMedia('(pointer: coarse)').matches;
   const MAX = FX_BUDGET[tier] ?? FX_BUDGET.high;
   // 手机掉帧时（3D 画面已经自动降清晰度）粒子也减量：lite 模式只放四成，上限 340 颗
   let many = tier === 'high' ? 1 : 0.42;
@@ -90,8 +112,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     let s = glowCache.get(color);
     if (s) return s;
     const [r, g, b] = hexRgb(color);
-    s = makeCanvas(64, 64);
-    const c = s.getContext('2d');
+    s = sprite(64, 64, (c) => {
     const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)');
     gr.addColorStop(0.16, `rgba(${Math.min(255, r + 90)},${Math.min(255, g + 90)},${Math.min(255, b + 90)},0.95)`);
@@ -99,6 +120,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
     c.fillStyle = gr;
     c.fillRect(0, 0, 64, 64);
+    });
     glowCache.set(color, s);
     return s;
   }
@@ -107,8 +129,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     let s = streakCache.get(color);
     if (s) return s;
     const [r, g, b] = hexRgb(color);
-    s = makeCanvas(96, 16);
-    const c = s.getContext('2d');
+    s = sprite(96, 16, (c) => {
     const lg = c.createLinearGradient(0, 0, 96, 0);
     lg.addColorStop(0, `rgba(${r},${g},${b},0)`);
     lg.addColorStop(0.65, `rgba(${r},${g},${b},0.55)`);
@@ -120,6 +141,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     c.quadraticCurveTo(70, 1.5, 96, 8);
     c.quadraticCurveTo(70, 14.5, 0, 8);
     c.fill();
+    });
     streakCache.set(color, s);
     return s;
   }
@@ -129,8 +151,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     let s = flareCache.get(color);
     if (s) return s;
     const [r, g, b] = hexRgb(color);
-    s = makeCanvas(160, 160);
-    const c = s.getContext('2d');
+    s = sprite(160, 160, (c) => {
     const halo = c.createRadialGradient(80, 80, 0, 80, 80, 80);
     halo.addColorStop(0, 'rgba(255,255,255,1)');
     halo.addColorStop(0.12, `rgba(${r},${g},${b},0.85)`);
@@ -158,13 +179,12 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       }
       c.restore();
     });
+    });
     flareCache.set(color, s);
     return s;
   }
   // 金币：正面一颗星，翻转时横向压扁
-  const coinSprite = (() => {
-    const s = makeCanvas(56, 56);
-    const c = s.getContext('2d');
+  const coinSprite = sprite(56, 56, (c) => {
     const body = c.createRadialGradient(20, 18, 2, 28, 28, 27);
     body.addColorStop(0, '#fff7c2');
     body.addColorStop(0.45, '#ffcf3a');
@@ -186,14 +206,71 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       c.lineTo(28 + Math.cos(a) * rr, 28 + Math.sin(a) * rr);
     }
     c.fill();
+  });
+
+  // 篮筐后面的旋转光芒：一张预画的放射光（中心亮、往外淡），每帧只画一次
+  const raysCache = new Map();
+  function raysSprite(color) {
+    let s = raysCache.get(color);
+    if (s) return s;
+    const [r, g, b] = hexRgb(color);
+    s = sprite(256, 256, (c) => {
+      c.translate(128, 128);
+      const n = 24;
+      for (let i = 0; i < n; i += 1) {
+        const a0 = (i / n) * TAU;
+        const a1 = a0 + (TAU / n) * 0.34;
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.arc(0, 0, 128, a0, a1);
+        c.closePath();
+        c.fillStyle = `rgba(${r},${g},${b},0.42)`;
+        c.fill();
+      }
+      c.globalCompositeOperation = 'destination-in';
+      const fade = c.createRadialGradient(0, 0, 0, 0, 0, 128);
+      fade.addColorStop(0, 'rgba(0,0,0,1)');
+      fade.addColorStop(0.08, 'rgba(0,0,0,1)');
+      fade.addColorStop(0.42, 'rgba(0,0,0,0.55)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = fade;
+      c.fillRect(-128, -128, 256, 256);
+    });
+    raysCache.set(color, s);
     return s;
-  })();
+  }
+  // 屏幕边缘光：小图拉伸铺满全屏（只是柔和渐变，放大不会糊）
+  const vignettes = {};
+  function vignetteSprite(kind) {
+    if (vignettes[kind]) return vignettes[kind];
+    const stops = VIGNETTES[kind] || VIGNETTES.gold;
+    vignettes[kind] = sprite(128, 128, (c) => {
+      const gr = c.createRadialGradient(64, 58, 0, 64, 58, 64);
+      stops.forEach(([at, col]) => gr.addColorStop(at, col));
+      c.fillStyle = gr;
+      c.fillRect(0, 0, 128, 128);
+    });
+    return vignettes[kind];
+  }
+
+  // 开场就把常用颜色的贴图全画好，第一次进球时不再现画
+  function prewarm(colors = Object.values(FX_COLORS)) {
+    if (!MAX) return;
+    colors.forEach((c) => {
+      const col = tint(c);
+      if (typeof col !== 'string' || col[0] !== '#') return;
+      glow(col);
+      streak(col);
+      flare(col);
+    });
+  }
 
   // ---------- 画布尺寸 ----------
   function resize(w, h) {
     W = Math.max(1, w);
     H = Math.max(1, h);
-    const cap = tier === 'high' ? 1.5 : 1;
+    // 手机上粒子画布用 1 倍分辨率：光点本来就是柔的，看不出差别，填充量少一半多
+    const cap = tier === 'high' && !coarse ? 1.5 : 1;
     dpr = Math.min(cap, win.devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
@@ -230,7 +307,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     p.g = 0; p.drag = 0; p.t = 0; p.life = 1; p.delay = 0;
     p.size = 10; p.size1 = 10; p.a = 1; p.rot = 0; p.vr = 0;
     p.img = null; p.color = '#fff'; p.shade = '#ccc'; p.flip = 0; p.vf = 0;
-    p.w = 1; p.wob = 0; p.fade = 0.3; p.len = 0.03; p.burst = null;
+    p.w = 1; p.wob = 0; p.fade = 0.3; p.len = 0.03; p.burst = null; p.fo = 0;
     return p;
   }
 
@@ -346,6 +423,25 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     }
   }
 
+  // 旋转光芒：转一点、放大、淡出
+  function rays(x, y, { color = '#ffd76a', life = 1.4, size = Math.max(W, H) * 1.5 } = {}) {
+    if (lite) return;
+    const p = spawn(K_RAYS);
+    if (!p) return;
+    p.x = x; p.y = y; p.life = life; p.size = size * 0.25; p.size1 = size;
+    p.img = raysSprite(color.slice(0, 7)); p.vr = 0.5; p.rot = Math.random();
+  }
+  // 屏幕边缘光：先亮后淡（只留一个，新的顶替旧的）
+  let vig = null;
+  function vignette(kind, life = 0.9) {
+    if (!MAX) return;
+    if (vig && vig.on && vig.kind === K_VIGNETTE) vig.on = false, alive -= 1;
+    const p = spawn(K_VIGNETTE);
+    if (!p) return;
+    p.life = life; p.img = vignetteSprite(kind); p.color = kind;
+    vig = p;
+  }
+
   function after(t, fn) {
     later.push({ at: clock + t, fn });
     dirty = true;
@@ -457,8 +553,21 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   }
 
   // ---------- 每帧 ----------
+  // 特效正在放、帧时间却明显偏长（低于约 40 帧）时，以后都改放精简版
+  let slowAcc = 0;
+  let slowN = 0;
+  let slow = false;
   function update(dt) {
     clock += dt;
+    if (alive > 120 && !slow && tier === 'high') {
+      slowAcc += Math.min(dt, 0.1);
+      slowN += 1;
+      if (slowN >= 24) {
+        if (slowAcc / slowN > 1 / 40) slow = true;
+        slowAcc = 0;
+        slowN = 0;
+      }
+    }
     for (let i = later.length - 1; i >= 0; i -= 1) {
       if (clock >= later[i].at) {
         const { fn } = later[i];
@@ -475,6 +584,10 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         continue;
       }
       p.t += dt;
+      if (p.fo > 0) {
+        p.fo -= dt;
+        if (p.fo <= 0) p.t = p.life;
+      }
       if (p.t >= p.life) {
         if (p.kind === K_SHELL && p.burst) shellBurst(p.x, p.y, p.burst);
         p.on = false;
@@ -546,18 +659,30 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         const e = 1 - (1 - u) ** 3;
         const r = (p.size + (p.size1 - p.size) * e) * dpr;
         ctx.setTransform(1, 0, 0, p.flip || 1, p.x * dpr, p.y * dpr);
-        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.globalAlpha = (1 - u) * 0.9 * (p.fo > 0 ? p.fo / CALM : 1);
         ctx.lineWidth = p.w * (1 - u * 0.7) * dpr;
         ctx.strokeStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, TAU);
         ctx.stroke();
+      } else if (p.kind === K_VIGNETTE) {
+        ctx.globalAlpha = (u < 0.12 ? u / 0.12 : 1 - (u - 0.12) / 0.88) * (p.fo > 0 ? p.fo / CALM : 1);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(p.img, 0, 0, canvas.width, canvas.height);
+      } else if (p.kind === K_RAYS) {
+        const e = 1 - (1 - Math.min(1, u * 1.6)) ** 2;
+        const s = (p.size + (p.size1 - p.size) * e) * dpr;
+        const c = Math.cos(p.rot);
+        const si = Math.sin(p.rot);
+        ctx.globalAlpha = (u < 0.18 ? u / 0.18 : 1 - (u - 0.18) / 0.82) * (p.fo > 0 ? p.fo / CALM : 1);
+        ctx.setTransform(c * s, si * s, -si * s, c * s, p.x * dpr, p.y * dpr);
+        ctx.drawImage(p.img, -0.5, -0.5, 1, 1);
       } else if (p.kind === K_FLARE) {
         const e = u < 0.18 ? u / 0.18 : 1 - (u - 0.18) / 0.82;
         const s = (p.size + (p.size1 - p.size) * Math.min(1, u * 2.2)) * dpr;
         const c = Math.cos(p.rot);
         const si = Math.sin(p.rot);
-        ctx.globalAlpha = Math.max(0, e);
+        ctx.globalAlpha = Math.max(0, e) * (p.fo > 0 ? p.fo / CALM : 1);
         ctx.setTransform(c * s, si * s, -si * s, c * s, p.x * dpr, p.y * dpr);
         ctx.drawImage(p.img, -0.5, -0.5, 1, 1);
       } else {
@@ -573,6 +698,22 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  // 玩家开始下一球：挡在篮筐前的光芒、星芒、光环、边缘光在 0.15 秒内收掉；彩带金币火星照常飘落
+  function calm() {
+    for (let i = 0; i < MAX; i += 1) {
+      const p = pool[i];
+      if (!p.on) continue;
+      if (p.kind !== K_RAYS && p.kind !== K_VIGNETTE && p.kind !== K_FLARE && p.kind !== K_RING) continue;
+      if (p.delay > 0) {
+        p.on = false;
+        alive -= 1;
+        continue;
+      }
+      if (!p.fo) p.fo = CALM;
+    }
+    dirty = true;
+  }
+
   function clear() {
     for (let i = 0; i < MAX; i += 1) pool[i].on = false;
     alive = 0;
@@ -581,12 +722,22 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     dirty = true;
   }
 
+  if (MAX) {
+    prewarm();
+    Object.keys(VIGNETTES).forEach(vignetteSprite);
+    if (tier === 'high') ['#ffd76a', '#7ff4ff', '#ff6a8a', '#8dff6e', '#ff7a2a', '#d59bff', '#ff4a4a'].forEach(raysSprite);
+  }
+
   return {
     tier, resize, update, render, clear, charge, release, score, burst, ring, star, confetti, coins, shell, embers,
+    rays, vignette, prewarm, calm,
     get alive() { return alive; },
+    get slow() { return slow; },
+    get flash() { return vig && vig.on && vig.kind === K_VIGNETTE ? vig.color : null; },
     get budget() { return MAX; },
     get lite() { return lite; },
     setLite(on) {
+      on = on || slow;
       if (tier !== 'high' || on === lite) return;
       lite = on;
       many = on ? 0.42 : 1;

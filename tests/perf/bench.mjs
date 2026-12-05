@@ -31,7 +31,7 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
-async function bench(ctxOpts, label) {
+async function bench(ctxOpts, label, { celebrate = false } = {}) {
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
@@ -61,7 +61,21 @@ async function bench(ctxOpts, label) {
     requestAnimationFrame(tick);
   }, secs);
   const stopAt = Date.now() + secs * 1000;
-  while (Date.now() < stopAt) {
+  // 庆祝场景：每 1.4 秒放一次 4~5 档进球特效（招牌彩蛋、连中 10、完美花球），看特效那一下有没有掉帧
+  if (celebrate) {
+    let k = 0;
+    while (Date.now() < stopAt) {
+      await page.evaluate((i) => {
+        const { app, celebrate: play } = window.__shoot;
+        const g = app.game;
+        g.streak = [5, 10, 3][i % 3];
+        play(g, { perfectRelease: true, phys: { swish: true }, shot: { type: i % 3 === 2 ? 'money' : 'regular', points: 2, practice: true }, clutch: false });
+      }, k);
+      k += 1;
+      await page.waitForTimeout(1400);
+    }
+  }
+  while (!celebrate && Date.now() < stopAt) {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.waitForTimeout(holdMs);
@@ -80,6 +94,8 @@ async function bench(ctxOpts, label) {
       fps: +(1000 / avg).toFixed(1),
       p95Ms: +f[Math.floor(f.length * 0.95)].toFixed(1),
       maxMs: +f[f.length - 1].toFixed(1),
+      // 明显的一顿（超过平均帧 2.5 倍）
+      hitches: f.filter((x) => x > Math.max(50, avg * 2.5)).length,
       calls: info.calls,
       triangles: info.triangles,
       pixelRatio: window.__shoot.world.renderer.getPixelRatio(),
@@ -98,6 +114,7 @@ async function bench(ctxOpts, label) {
 try {
   await bench({ ...devices['Pixel 7'] }, 'phone ');
   await bench({ viewport: { width: 1280, height: 760 } }, 'desktop');
+  await bench({ ...devices['Pixel 7'] }, 'phone-fx', { celebrate: true });
 } finally {
   await browser.close();
   server.close();
