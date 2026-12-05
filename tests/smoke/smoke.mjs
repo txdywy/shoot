@@ -236,6 +236,8 @@ async function checkScoreFx(page, mobile) {
   assert.deepEqual(await simulate('swish'),{made:true,delta:1,hidden:false,tier:'swish',caption:'SWISH',fireworks:2,confetti:0,pointer:'none'});
   assert.deepEqual(await simulate('miss',true),{made:false,delta:0,hidden:true,tier:undefined,caption:undefined,fireworks:0,confetti:0,pointer:'none'});
   assert.deepEqual(await simulate('swish',true),{made:true,delta:1,hidden:false,tier:'perfect',caption:'PERFECT',fireworks:3,confetti:3,pointer:'none'});
+  assert.equal(await page.locator('#popups .pop').count(),0,'old score captions must not cover PERFECT');
+  assert.equal(await fx.locator('.score-marquee b').textContent(),'完美进球');
   if (process.env.SHOOT_CAPTURE_LIGHTS && mobile) {
     await fx.evaluate(el=>{ for (const a of el.getAnimations({subtree:true})) { a.pause(); a.currentTime=310; } });
     await page.screenshot({path:path.join(out,'perfect-bucket.png')});

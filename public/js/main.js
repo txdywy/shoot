@@ -1093,10 +1093,10 @@ function feedback(text, cls) {
   el.className = `feedback show ${cls}`;
 }
 
-function popup(html, cls) {
+function missPopup(text) {
   const el = document.createElement('div');
-  el.className = `pop ${cls}`;
-  el.innerHTML = html;
+  el.className = 'pop miss';
+  el.textContent = text;
   $('popups').appendChild(el);
   setTimeout(() => el.remove(), 1200);
 }
@@ -1668,7 +1668,11 @@ function celebrateMake(g, f) {
   const art = $('scoreFxArt').content.cloneNode(true);
   const caption = tier === 'perfect' ? 'PERFECT' : tier === 'swish' ? 'SWISH' : 'BUCKET';
   art.querySelector('.score-marquee span').textContent = caption;
-  art.querySelector('.score-marquee b').textContent = tier === 'perfect' ? '完美进球' : tier === 'swish' ? '空心入网' : '命中';
+  const label = tier === 'perfect' ? '完美进球' : tier === 'swish' ? '空心入网' : '命中';
+  const shotBonus = f.shot.type === 'money' ? '花球' : f.shot.type === 'deep' ? '超远' : '';
+  art.querySelector('.score-marquee b').textContent = f.shot.practice ? label
+    : [`+${f.shot.points} 分`,shotBonus,label].filter(Boolean).join(' · ');
+  $('popups').replaceChildren();
   scoreFx.replaceChildren(art);
   scoreFx.style.setProperty('--rim-y', `${Math.round(projectReticle().y)}px`);
   scoreFx.dataset.tier = tier;
@@ -1707,18 +1711,12 @@ function resolveShot(g, f) {
   }
   if (made) {
     celebrateMake(g, f);
-    const pts = f.shot.points;
-    const sw = f.phys.swish;
-    if (f.shot.practice) popup(sw ? '空心!' : '进了!', 'regular');
-    else if (f.shot.type === 'money') popup(`+${pts}<small>${sw ? '花球 · 空心' : '花球'}</small>`, 'money');
-    else if (f.shot.type === 'deep') popup(`+${pts}<small>${sw ? '超远 · 空心' : '超远球'}</small>`, 'deep');
-    else popup(`+${pts}<small>${sw ? '空心' : ''}</small>`, 'regular');
     if (f.shot.type !== 'regular' && !f.shot.practice) sfx.money();
     sfx.cheer(f.shot.type !== 'regular' || g.streak >= 4);
     world.burstFlashes(f.shot.type === 'regular' ? 4 : 10);
     world.setCheer(f.shot.type !== 'regular' || g.streak >= 4 ? 1 : 0.55);
   } else {
-    if (!f.timeout) popup(f.phys.touchedRim ? '弹框而出' : '没进', 'miss');
+    if (!f.timeout) missPopup(f.phys.touchedRim ? '弹框而出' : '没进');
     if (f.phys.touchedRim) sfx.groan();
     world.setCheer(0.12);
   }

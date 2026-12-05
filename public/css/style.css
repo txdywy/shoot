@@ -778,10 +778,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
   animation: pop 1.1s ease forwards;
 }
-.pop small { display: block; font: 900 15px var(--font); letter-spacing: 2px; text-align: center; }
-.pop.money { color: var(--gold); }
-.pop.deep { color: #7dff4a; }
 .pop.miss { color: rgba(255, 255, 255, 0.7); font-size: 22px; }
+.score-fx:not([hidden]) ~ .popups .pop.miss { top:54%; }
 @keyframes pop { 0% { opacity: 0; transform: translate(-50%, 20px) scale(0.5); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 35% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -40px); } }
 
 .countdown {
