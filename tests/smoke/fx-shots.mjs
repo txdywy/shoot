@@ -39,7 +39,7 @@ async function shoot(viewport, label, query, shooter, scenes) {
     return g && g.started && g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
   }, null, { timeout: 30000 });
   await page.waitForTimeout(800);
-  const snap = (name) => page.screenshot({ path: path.join(out, `${label}-${name}.png`) });
+  const snap = (name) => page.screenshot({ path: path.join(out, `${label}-${name}.jpg`), type: 'jpeg', quality: 62, scale: 'css' });
 
   if (scenes.includes('meter')) {
     await page.evaluate(() => {

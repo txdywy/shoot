@@ -82,6 +82,7 @@ const fxPlus = $('fxPlus');
 const fx = createFx(fxCanvas, { tier: detectFxTier(window) });
 fx.resize(viewportW, viewportH);
 let meterRect = null;
+const FX_FORCED = /[?&]fx=/.test(location.search);
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const swipeGuide = $('swipeGuide');
 function resize() {
@@ -1984,7 +1985,7 @@ function frame(t) {
   if (g && !g.finished) {
     world.quality.sample(frameGap, t);
     // 手机上 3D 已经降清晰度说明吃力了，粒子也跟着减量
-    fx.setLite(COARSE && world.quality.level < 1.5);
+    if (!FX_FORCED) fx.setLite(COARSE && world.quality.level < 1.5);
   }
   if (stats) stats(t);
 }

@@ -80,7 +80,7 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
   const disk = (opacity) => {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(1.6, 1.6),
-      new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, blending: add, depthWrite: false, opacity, fog: false }),
+      new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, blending: add, depthWrite: false, opacity, fog: false, side: THREE.DoubleSide }),
     );
     m.rotation.x = -Math.PI / 2;
     m.position.set(0, RIM_H + 0.012, 0);

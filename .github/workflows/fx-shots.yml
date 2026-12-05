@@ -19,9 +19,8 @@ jobs:
         if: always()
         run: |
           cd tests/smoke/fx-out
-          for f in *.png; do
-            convert "$f" -resize 50% -quality 72 "${f%.png}.jpg"
-            echo "==IMG ${f%.png}.jpg"
-            base64 -w0 "${f%.png}.jpg"; echo
+          for f in *.jpg; do
+            echo "==IMG $f"
+            base64 -w0 "$f"; echo
             echo "==END"
           done
