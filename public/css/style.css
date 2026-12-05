@@ -345,6 +345,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   pointer-events: none;
 }
 .hud-spot:empty { display: none; }
+.hud-spot { transition: opacity .2s; }
+.hud-spot.fx-dim { opacity: 0; }
 .hud-spot b { color: var(--gold); }
 
 .hud-jersey {
@@ -598,9 +600,21 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   position: absolute; left: 0; right: 0; top: 17%;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   text-align: center; pointer-events: none;
+  isolation: isolate; padding: 12px 0 14px;
   --c1: #fffbe6; --c2: #ffd23f; --c3: #ff8a1a; --edge: #5a2200; --glow: #ffb52a;
 }
 .fx-banner[hidden] { display: none; }
+/* 转播式底板：压暗背后的大屏文字，让标题永远清楚 */
+.fx-banner::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, transparent, #050812c8 20%, #050812c8 80%, transparent);
+  background:
+    radial-gradient(60% 120% at 50% 50%, color-mix(in srgb, var(--glow) 26%, transparent), transparent 70%),
+    linear-gradient(180deg, transparent, #050812c8 20%, #050812c8 80%, transparent);
+  animation: fx-band .4s ease-out both;
+}
+.fx-banner.l1::before { background: linear-gradient(180deg, transparent, #05081299 25%, #05081299 75%, transparent); }
+@keyframes fx-band { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
 .fx-banner.l1 { top: 21%; }
 .fx-banner[data-kind=swish] { --c1: #f2ffff; --c2: #7ff4ff; --c3: #2a9dff; --edge: #062a55; --glow: #3fd8ff; }
 .fx-banner[data-kind=money] { --c1: #ffffff; --c2: #ff8aa0; --c3: #e0002e; --edge: #2a0010; --glow: #ff3b5c; }
@@ -627,9 +641,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   filter: drop-shadow(0 3px 0 var(--edge)) drop-shadow(0 6px 0 #0008) drop-shadow(0 0 18px var(--glow));
   animation: fx-title .62s cubic-bezier(.17, 1.6, .4, 1) both;
 }
-.fx-banner.l1 .fx-title { font-size: clamp(30px, 9vw, 58px); filter: drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 0 10px var(--glow)); }
-.fx-banner.l2 .fx-title { font-size: clamp(38px, 11.5vw, 78px); }
-.fx-banner.l5 .fx-title { font-size: clamp(46px, 15.5vw, 110px); }
+.fx-title { font-size: min(clamp(44px, 14vw, 96px), calc(94vw / (var(--len, 8) * .64))); }
+.fx-banner.l1 .fx-title { font-size: min(clamp(30px, 9vw, 58px), calc(94vw / (var(--len, 8) * .64))); filter: drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 0 10px var(--glow)); }
+.fx-banner.l2 .fx-title { font-size: min(clamp(38px, 11.5vw, 78px), calc(94vw / (var(--len, 8) * .64))); }
+.fx-banner.l5 .fx-title { font-size: min(clamp(46px, 15.5vw, 110px), calc(94vw / (var(--len, 8) * .64))); }
 .fx-title::after {
   content: attr(data-text); position: absolute; inset: 0;
   background: linear-gradient(105deg, transparent 38%, #ffffffee 48%, transparent 58%) no-repeat;

@@ -75,6 +75,7 @@ const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
 const fxCanvas = $('fxCanvas');
 const fxBanner = $('fxBanner');
+const hudSpot = $('hudSpot');
 const fxFlash = $('fxFlash');
 const fxRays = $('fxRays');
 const fxPlus = $('fxPlus');
@@ -1710,6 +1711,7 @@ function clearCelebration() {
   fx.render();
   world.hoopFx?.reset();
   fxBanner.hidden = true;
+  hudSpot.classList.remove('fx-dim');
   fxFlash.removeAttribute('data-flash');
   fxRays.removeAttribute('data-on');
   fxPlus.removeAttribute('data-on');
@@ -1756,11 +1758,13 @@ function celebrateMake(g, f) {
   const title = fxBanner.querySelector('.fx-title');
   title.textContent = plan.title;
   title.dataset.text = plan.title;
+  title.style.setProperty('--len', String(Math.max(6, plan.title.length)));
   fxBanner.querySelector('.fx-sub').textContent = plan.sub;
+  hudSpot.classList.add('fx-dim');
   void fxBanner.offsetWidth;
   fxBanner.hidden = false;
   fxLater(plan.holdMs, () => fxBanner.classList.add('out'));
-  fxLater(plan.holdMs + 340, () => { fxBanner.hidden = true; });
+  fxLater(plan.holdMs + 340, () => { fxBanner.hidden = true; hudSpot.classList.remove('fx-dim'); });
 
   // +N 飞向比分牌
   if (!f.shot.practice) {
