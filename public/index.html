@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=15" />
+  <link rel="stylesheet" href="css/style.css?v=16" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -176,11 +176,23 @@
     <div class="hud-spot" id="hudSpot"></div>
     <div class="hud-jersey"><div id="hudPortrait" class="hud-portrait" aria-hidden="true"></div><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
     <div class="hud-streak" id="hudStreak"></div>
-    <div class="meter" id="meter">
-      <div class="meter-zone" id="meterZone"></div>
-      <div class="meter-perfect" id="meterPerfect"></div>
-      <div class="meter-fill" id="meterFill"></div>
-      <div class="meter-mark" id="meterMark"></div>
+    <div class="meter" id="meter" aria-hidden="true">
+      <div class="meter-track" id="meterTrack">
+        <div class="meter-zone" id="meterZone"></div>
+        <div class="meter-fill" id="meterFill"></div>
+        <div class="meter-ticks"></div>
+        <div class="meter-perfect" id="meterPerfect"></div>
+        <div class="meter-tip"></div>
+        <div class="meter-mark" id="meterMark"></div>
+      </div>
+      <div class="meter-impact">
+        <svg class="meter-burst" viewBox="-64 -64 128 128" focusable="false">
+          <circle class="meter-ring meter-ring-gold" r="36"/>
+          <circle class="meter-ring meter-ring-mint" r="28"/>
+          <path class="meter-sparks" d="M-42 0h-15M42 0h15M0-41v-17M0 41v17M-28-28l-8-8M28-28l8-8M-28 28l-8 8M28 28l8 8M-12-40l-1-5M12 40l1 5M40-12l5-1M-40 12l-5 1"/>
+          <path class="meter-flare" d="M0-27 5-5 23 0 5 5 0 27-5 5-23 0-5-5Z"/>
+        </svg>
+      </div>
     </div>
     <div id="swipeGuide" class="swipe-guide" hidden></div>
     <svg id="aimArc" class="aim-arc" aria-hidden="true" focusable="false">
@@ -245,6 +257,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=23"></script>
+  <script type="module" src="js/main.js?v=24"></script>
 </body>
 </html>

@@ -79,6 +79,68 @@ async function hold(page, ms) {
   await page.mouse.up();
 }
 
+// Use the real input and release paths with seeded aim and timing, so the
+// rendering assertion isn't affected by the runner's frame or input latency.
+async function checkMeter(page, mobile) {
+  async function release(offTarget) {
+    await page.waitForFunction(() => {
+      const g = window.__shoot.app.game;
+      return g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
+    });
+    return page.evaluate(({ mobile, offTarget }) => {
+      const { game:g } = window.__shoot.app;
+      const panel = document.getElementById('meter');
+      const impact = panel.querySelector('.meter-impact');
+      const touch = document.getElementById('touch');
+      const at = performance.now();
+      const props = { bubbles:true, cancelable:true, pointerId:31, pointerType:'touch',
+        isPrimary:true, button:0, clientX:140, clientY:280 };
+      const event = type => mobile ? new PointerEvent(type === 'down' ? 'pointerdown' : 'pointerup', props)
+        : new KeyboardEvent(type === 'down' ? 'keydown' : 'keyup', { code:'Space' });
+      function send(type) {
+        const e = event(type);
+        Object.defineProperty(e, 'timeStamp', { value:at });
+        (mobile ? touch : window).dispatchEvent(e);
+      }
+      send('down');
+      if (!g.holding) throw new Error('meter fixture did not start holding');
+      const fresh = !panel.classList.contains('perfect') && getComputedStyle(impact).display === 'none';
+      const aim = offTarget ? g.control.aimTolerance + 1 : 0;
+      g.aimX = g.aimX0 = aim;
+      g.aimY = g.aimY0 = 0;
+      if (mobile) {
+        g.swipe.active = true;
+        g.swipe.power = g.motion.plan.sweetPower;
+        g.swipe.lastLift = at / 1000;
+      } else {
+        g.holdStart = at / 1000 - g.motion.plan.ideal;
+      }
+      send('up');
+      return {
+        fresh, shots: g.practiceShots, perfect: panel.classList.contains('perfect'),
+        caption: document.getElementById('feedback').textContent,
+        impact: getComputedStyle(impact).display,
+        charge: +document.getElementById('meterTrack').style.getPropertyValue('--charge'),
+        pointer: getComputedStyle(panel).pointerEvents,
+      };
+    }, { mobile, offTarget });
+  }
+  const perfect = await release(false);
+  assert.deepEqual([perfect.fresh, perfect.shots, perfect.perfect, perfect.caption, perfect.impact, perfect.pointer],
+    [true,2,true,'完美出手','block','none']);
+  assert.ok(perfect.charge > 0 && perfect.charge <= 1);
+  const offTarget = await release(true);
+  assert.deepEqual([offTarget.shots,offTarget.perfect,offTarget.impact],[3,false,'none']);
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  try {
+    const quiet = await release(false);
+    assert.deepEqual([quiet.fresh,quiet.shots,quiet.perfect,quiet.caption,quiet.impact],
+      [true,4,true,'完美出手','none']);
+  } finally {
+    await page.emulateMedia({ reducedMotion:'no-preference' });
+  }
+}
+
 async function targetMs(page) {
   return page.evaluate(async () => {
     const s = window.__shoot.app.shooter;
@@ -350,6 +412,7 @@ async function run(viewport, label) {
   const t2 = await targetMs(page);
   await hold(page, t2);
   assert.equal(await page.evaluate(() => window.__shoot.app.game.practiceShots), 1);
+  await checkMeter(page, Boolean(viewport.hasTouch));
   // Restart through the UI to clear the prior ball, so a real bounce cannot
   // restart the same clip while the fixture is measuring its attack.
   await page.locator('#pauseBtn').click();

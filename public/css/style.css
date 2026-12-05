@@ -378,29 +378,116 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-streak.show::after { animation: fire 0.6s ease infinite alternate; }
 @keyframes fire { to { opacity: 1; } }
 
-/* 力度条 */
+/* Power gauge: reserve the rim and center of the screen for gameplay.
+   Fill/tip and the bounded burst only animate transform/opacity. */
 .meter {
   position: absolute;
-  right: max(16px, 7vw);
+  right: max(17px, 7vw, calc(env(safe-area-inset-right) + 12px));
   top: 50%;
-  width: 18px;
+  width: clamp(20px, 6vw, 27px);
   height: min(42vh, 300px);
   transform: translateY(-40%);
-  border-radius: 10px;
-  background: rgba(5, 10, 24, 0.6);
-  border: 2px solid rgba(255, 255, 255, 0.55);
-  overflow: hidden;
+  border-radius: 9px;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  pointer-events: none;
+  transition: opacity .13s ease-out;
 }
 .meter.show { opacity: 1; }
-.meter-zone { position: absolute; left: 0; right: 0; background: rgba(76, 255, 122, 0.45); }
-.meter-perfect { position: absolute; left: 0; right: 0; background: #b6ffcb; box-shadow: 0 0 10px #4cff7a; }
-.meter-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform: scaleY(0); transform-origin: 50% 100%; will-change: transform; background: linear-gradient(0deg, #ffffff, #ffd23f); opacity: 0.9; }
-.meter-mark { position: absolute; left: -2px; right: -2px; height: 3px; background: #fff; box-shadow: 0 0 6px #fff; display: none; }
-.meter.good { border-color: var(--green); }
-.meter.perfect { border-color: #fff; box-shadow: 0 0 22px var(--green); }
-.meter.bad { border-color: var(--red); }
+.meter-track {
+  --charge: 0;
+  position: absolute; inset: 0;
+  overflow: hidden; border-radius: inherit;
+  border: 1px solid #b1cef3a0;
+  background: linear-gradient(90deg, #101938, #081329 60%, #192548);
+  box-shadow: 0 0 0 2px #071026d9, 0 0 0 3px #647daf75, 0 4px 18px #020614b0;
+}
+.meter-fill,.meter-zone,.meter-perfect,.meter-ticks,.meter-tip,.meter-mark {
+  position: absolute; left: 0; right: 0;
+}
+.meter-zone {
+  border-block: 1px solid #93ffcfaf;
+  background: repeating-linear-gradient(-45deg,#4bd09d73 0 3px,#31ad8860 3px 6px);
+}
+.meter-fill {
+  bottom: 0; height: 100%;
+  transform-origin: center bottom;
+  transform: scaleY(var(--charge));
+  background:
+    linear-gradient(90deg,#0000,#d6faff8f 36%,#eefcff9e 49%,#fff0 73%,#06092c75),
+    linear-gradient(0deg,#6740d9 0%,#5858f0 28%,#2fcaff 67%,#67ffe8 100%);
+}
+.meter.show :is(.meter-fill,.meter-tip) { will-change: transform; }
+.meter-ticks {
+  inset: 0;
+  background:
+    repeating-linear-gradient(to top,#c8eaff66 0 1px,transparent 1px 10%) left / 4px 100% no-repeat,
+    repeating-linear-gradient(to top,#0009 0 1px,transparent 1px 10%) right / 3px 100% no-repeat;
+}
+.meter-perfect {
+  z-index: 1; min-height: 2px;
+  background: linear-gradient(90deg,#b0ffe2,#f3ffe6 49%,#b0ffe2);
+  box-shadow: 0 0 6px #52ffbd;
+}
+.meter-tip {
+  height: 100%; top: 0;
+  transform: translateY(calc(-100% * var(--charge)));
+}
+.meter-tip::after {
+  content: ''; position: absolute; bottom: 0; left: 1px; right: 1px; height: 4px;
+  border-radius: 3px;
+  background: #cefbff; box-shadow: 0 0 7px #85eaff;
+}
+.meter[data-ready] .meter-track { border-color: #8dffce; }
+.meter[data-ready] .meter-tip::after { background: #f6ffcf; box-shadow: 0 0 10px #a5ffc2; }
+.meter[data-phase=fall] .meter-fill {
+  background: linear-gradient(90deg,#fff0,#fff6 48%,#ffecbf00 74%), linear-gradient(0deg,#8a37a5,#f06465 59%,#ffbe70);
+}
+.meter[data-phase=fall] .meter-tip::after { background: #ffe5ae; box-shadow: 0 0 6px #ff9968; }
+.meter-mark {
+  z-index: 2; display: none; height: 3px;
+  border-radius: 2px; background: #fff;
+}
+.meter.good .meter-track { border-color: #77ffbc; }
+.meter.bad .meter-track { border-color: #ff7d8e; }
+.meter.perfect .meter-track {
+  border-color: #fff5b8;
+  box-shadow: 0 0 0 2px #ffd783a5, 0 0 15px #ffc55bcc;
+}
+.meter.perfect .meter-mark { background: #fff4a6; box-shadow: 0 0 7px #ffe079; }
+.meter-impact { display: none; position: absolute; left: 50%; bottom: var(--impact-at, 50%); z-index: 3; }
+.meter.perfect.show .meter-impact { display: block; }
+.meter-burst {
+  position: absolute; width: clamp(88px, 27vw, 126px); height: auto;
+  left: 0; top: 0; transform: translate(-50%, -50%);
+  overflow: visible;
+}
+.meter-ring, .meter-sparks, .meter-flare { transform-origin: 50% 50%; transform-box: view-box; }
+.meter-ring { fill: none; stroke-width: 2.2; animation: meter-impact-ring .52s cubic-bezier(.14,.68,.3,1) both; }
+.meter-ring-gold { stroke: #ffe69a; }
+.meter-ring-mint { stroke: #a0ffe6; animation-delay: .04s; }
+.meter-sparks {
+  fill: none; stroke: #fff2b4; stroke-width: 2.4; stroke-linecap: round;
+  animation: meter-impact-sparks .43s cubic-bezier(.1,.7,.33,1) both;
+}
+.meter-flare { fill: #fff5bd; animation: meter-impact-flare .29s ease-out both; }
+@keyframes meter-impact-ring {
+  from { opacity: .95; transform: scale(.2); }
+  to { opacity: 0; transform: scale(1.3); }
+}
+@keyframes meter-impact-sparks {
+  0% { opacity: 0; transform: scale(.35) rotate(-9deg); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.04) rotate(8deg); }
+}
+@keyframes meter-impact-flare {
+  0% { opacity: .85; transform: scale(.72); }
+  22% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.55); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter { transition: none; }
+  .meter.perfect.show .meter-impact { display: none; }
+}
 
 .feedback {
   position: absolute;
@@ -413,7 +500,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   opacity: 0;
 }
 .feedback.show { animation: fb 0.9s ease forwards; }
-.feedback.perfect { color: var(--green); }
+.feedback.perfect {
+  color: #fff0a9;
+  text-shadow: 0 1px 2px #311400, 0 0 17px #ffac4db0, 0 3px 12px #050813;
+}
 .feedback.good { color: #fff; }
 .feedback.bad { color: #ffb3ba; }
 @keyframes fb { 0% { opacity: 0; transform: scale(0.6); } 15% { opacity: 1; transform: scale(1.1); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
@@ -656,8 +746,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
     linear-gradient(currentColor,currentColor) center top / 1px 4px no-repeat,
     linear-gradient(currentColor,currentColor) center bottom / 1px 4px no-repeat;
 }
-.meter[data-phase="fall"] .meter-fill { background: linear-gradient(0deg, #ffe1a2, #ff985c); }
-.meter[data-phase="fall"] .meter-zone { background: rgba(89, 255, 190, .34); }
 @media (max-width: 370px) {
   .hud-top { left: 8px; right: 8px; gap: 5px; }
   .hud-score, .hud-time { min-width: 62px; padding-inline: 6px; }
@@ -684,7 +772,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 @keyframes fb-quiet-again { 0%, 75% { opacity: 1; } to { opacity: 0; } }
 
 
-.meter[data-phase="timeout"] { border-color: var(--red); }
 
 
 /* Lightweight touch instruction, separate from the composited meter fill. */
