@@ -72,6 +72,7 @@ const aimArcPath = $('aimArcPath');
 const aimArcUnder = $('aimArcUnder');
 const meter = $('meter');
 const meterTrack = $('meterTrack');
+const courtLight = $('courtLight');
 const swipeGuide = $('swipeGuide');
 function resize() {
   const w = window.innerWidth;
@@ -1160,10 +1161,24 @@ function clearMeter() {
   clearTimeout(meterHide);
   meter.classList.remove('show', 'perfect', 'good', 'bad');
   meter.removeAttribute('data-ready');
+  meter.removeAttribute('data-energy');
+  courtLight.removeAttribute('data-light');
+}
+
+function updateChargeLights(g, phase, power, ready) {
+  // Three points on the rise; the landing phase has its own warm palette.
+  const energy = ready ? 'sweet' : phase === 'fall' ? 'fall'
+    : power >= g.sweetLo * .72 ? 'surge' : power >= g.sweetLo * .32 ? 'gather' : '';
+  if ((meter.dataset.energy || '') !== energy) {
+    if (energy) meter.dataset.energy = energy;
+    else meter.removeAttribute('data-energy');
+  }
 }
 
 function showMeterResult(g, grade, ms, power = null) {
   meter.removeAttribute('data-ready');
+  meter.removeAttribute('data-energy');
+  if (grade === 'perfect') courtLight.dataset.light = 'perfect';
   if (power !== null) {
     meter.style.setProperty('--impact-at', `${Math.max(3, Math.min(97, power))}%`);
   }
@@ -1549,7 +1564,7 @@ function shoot(g, hold, swipe = null) {
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
   const cls = perfect ? 'perfect' : centered && ['perfect','good'].includes(judge.grade) ? 'good' : 'bad';
-  showMeterResult(g, cls, perfect ? 590 : 450, pct);
+  showMeterResult(g, cls, perfect ? 820 : 450, pct);
   const aimLabel = centered ? '' : ' · 准星偏离';
   const label = fall ? '下落出手' : judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade];
   feedback(label + aimLabel, cls);
@@ -1918,6 +1933,7 @@ function stepGame(g, dt) {
     const ready = phase === 'rise' && (!swipe || swipe.active)
       && power >= g.sweetLo && power <= g.sweetHi;
     if (meter.hasAttribute('data-ready') !== ready) meter.toggleAttribute('data-ready', ready);
+    updateChargeLights(g, phase, power, ready);
     if (swipe) updateSwipeGuide(g, swipe);
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;

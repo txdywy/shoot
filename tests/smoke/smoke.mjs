@@ -82,6 +82,36 @@ async function hold(page, ms) {
 // Use the real input and release paths with seeded aim and timing, so the
 // rendering assertion isn't affected by the runner's frame or input latency.
 async function checkMeter(page, mobile) {
+  if (mobile) {
+    await page.waitForFunction(() => {
+      const g = window.__shoot.app.game;
+      return g.camT >= 1 && performance.now() / 1000 >= g.readyAt;
+    });
+    const stages = await page.evaluate(async () => {
+      const g = window.__shoot.app.game;
+      const touch = document.getElementById('touch');
+      const meter = document.getElementById('meter');
+      const input = type => touch.dispatchEvent(new PointerEvent(type, {
+        bubbles:true, cancelable:true, pointerId:32, pointerType:'touch',
+        isPrimary:true, button:0, clientX:140, clientY:280,
+      }));
+      input('pointerdown');
+      if (!g.holding) throw new Error('charge fixture did not start holding');
+      const waitFrame = () => new Promise(requestAnimationFrame);
+      const result = [];
+      for (const [p, falling] of [[.55,false],[.86,false],[1,false],[1,true]]) {
+        g.swipe.active = true;
+        g.swipe.power = p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
+        g.swipe.lastLift = performance.now() / 1000 + (falling ? -.24 : 10);
+        await waitFrame();
+        result.push([meter.dataset.energy, meter.hasAttribute('data-ready')]);
+      }
+      input('pointercancel');
+      result.push([meter.dataset.energy ?? null,meter.classList.contains('show')]);
+      return result;
+    });
+    assert.deepEqual(stages, [['gather',false],['surge',false],['sweet',true],['fall',false],[null,false]]);
+  }
   async function release(offTarget) {
     await page.waitForFunction(() => {
       const g = window.__shoot.app.game;
@@ -92,6 +122,7 @@ async function checkMeter(page, mobile) {
       const panel = document.getElementById('meter');
       const impact = panel.querySelector('.meter-impact');
       const touch = document.getElementById('touch');
+      const edge = document.getElementById('courtLight');
       const at = performance.now();
       const props = { bubbles:true, cancelable:true, pointerId:31, pointerType:'touch',
         isPrimary:true, button:0, clientX:140, clientY:280 };
@@ -104,7 +135,8 @@ async function checkMeter(page, mobile) {
       }
       send('down');
       if (!g.holding) throw new Error('meter fixture did not start holding');
-      const fresh = !panel.classList.contains('perfect') && getComputedStyle(impact).display === 'none';
+      const fresh = !panel.classList.contains('perfect') && getComputedStyle(impact).display === 'none'
+        && !edge.hasAttribute('data-light');
       const aim = offTarget ? g.control.aimTolerance + 1 : 0;
       g.aimX = g.aimX0 = aim;
       g.aimY = g.aimY0 = 0;
@@ -120,6 +152,9 @@ async function checkMeter(page, mobile) {
         fresh, shots: g.practiceShots, perfect: panel.classList.contains('perfect'),
         caption: document.getElementById('feedback').textContent,
         impact: getComputedStyle(impact).display,
+        spotlight: getComputedStyle(edge).display,
+        layers: impact.getAnimations({subtree:true}).length,
+        edgePointer: getComputedStyle(edge).pointerEvents,
         charge: +document.getElementById('meterTrack').style.getPropertyValue('--charge'),
         pointer: getComputedStyle(panel).pointerEvents,
       };
@@ -129,13 +164,30 @@ async function checkMeter(page, mobile) {
   assert.deepEqual([perfect.fresh, perfect.shots, perfect.perfect, perfect.caption, perfect.impact, perfect.pointer],
     [true,2,true,'完美出手','block','none']);
   assert.ok(perfect.charge > 0 && perfect.charge <= 1);
+  assert.deepEqual([perfect.spotlight, perfect.layers, perfect.edgePointer],['block',7,'none']);
+  if (process.env.SHOOT_CAPTURE_LIGHTS && mobile) {
+    await page.evaluate(async () => {
+      // Freeze an actual perfect shot at the midpoint of its first light cue.
+      const g = window.__shoot.app.game;
+      g.paused = true;
+      for (const el of document.querySelectorAll('#meter,#courtLight')) {
+        for (const a of el.getAnimations({subtree:true})) {
+          a.pause(); a.currentTime = 160;
+        }
+      }
+    });
+    await page.screenshot({path: path.join(out,'perfect-lights.png')});
+    await page.evaluate(() => { window.__shoot.app.game.paused = false; });
+  }
   const offTarget = await release(true);
-  assert.deepEqual([offTarget.shots,offTarget.perfect,offTarget.impact],[3,false,'none']);
+  assert.deepEqual([offTarget.shots,offTarget.perfect,offTarget.impact,offTarget.spotlight],[3,false,'none','none']);
   await page.emulateMedia({ reducedMotion:'reduce' });
   try {
     const quiet = await release(false);
-    assert.deepEqual([quiet.fresh,quiet.shots,quiet.perfect,quiet.caption,quiet.impact],
-      [true,4,true,'完美出手','none']);
+    assert.deepEqual([quiet.fresh,quiet.shots,quiet.perfect,quiet.caption,quiet.impact,quiet.spotlight,quiet.layers],
+      [true,4,true,'完美出手','none','none',0]);
+    await page.waitForFunction(() => !document.getElementById('meter').classList.contains('show')
+      && !document.getElementById('courtLight').hasAttribute('data-light'));
   } finally {
     await page.emulateMedia({ reducedMotion:'no-preference' });
   }

@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=16" />
+  <link rel="stylesheet" href="css/style.css?v=17" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -156,6 +156,7 @@
 
   <!-- 比赛 HUD -->
   <div id="hud" class="hud">
+    <div class="court-light" id="courtLight" aria-hidden="true"><i></i><i></i></div>
     <div class="hud-top">
       <button class="icon-btn small" id="pauseBtn" aria-label="暂停">❚❚</button>
       <div class="hud-score">
@@ -177,20 +178,25 @@
     <div class="hud-jersey"><div id="hudPortrait" class="hud-portrait" aria-hidden="true"></div><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
     <div class="hud-streak" id="hudStreak"></div>
     <div class="meter" id="meter" aria-hidden="true">
+      <div class="meter-bank"><i></i><i></i><i></i><i></i></div>
       <div class="meter-track" id="meterTrack">
         <div class="meter-zone" id="meterZone"></div>
         <div class="meter-fill" id="meterFill"></div>
+        <div class="meter-current"></div>
         <div class="meter-ticks"></div>
         <div class="meter-perfect" id="meterPerfect"></div>
         <div class="meter-tip"></div>
         <div class="meter-mark" id="meterMark"></div>
       </div>
       <div class="meter-impact">
+        <div class="meter-bloom"></div>
         <svg class="meter-burst" viewBox="-64 -64 128 128" focusable="false">
-          <circle class="meter-ring meter-ring-gold" r="36"/>
-          <circle class="meter-ring meter-ring-mint" r="28"/>
-          <path class="meter-sparks" d="M-42 0h-15M42 0h15M0-41v-17M0 41v17M-28-28l-8-8M28-28l8-8M-28 28l-8 8M28 28l8 8M-12-40l-1-5M12 40l1 5M40-12l5-1M-40 12l-5 1"/>
-          <path class="meter-flare" d="M0-27 5-5 23 0 5 5 0 27-5 5-23 0-5-5Z"/>
+          <circle class="meter-ring meter-ring-gold" r="37"/>
+          <circle class="meter-ring meter-ring-mint" r="31"/>
+          <circle class="meter-ring meter-ring-violet" r="42" stroke-dasharray="11 6 2 6"/>
+          <path class="meter-sparks" d="M-46-1h-19M46 1h19M0-38v-19M0 38v19M-28-26l-12-11M29-27l14-13M-25 28l-9 11M29 27l11 10M-12-37l-2-10M13 38l3 9M38-12l10-3M-39 12l-9 3"/>
+          <path class="meter-flare" d="M0-29 4-5 29 0 4 5 0 29-4 5-29 0-4-5Z"/>
+          <path class="meter-embers" d="M-44-21l2-3 2 3-2 3ZM-19-54l2-4 2 4-2 4ZM34-43l3-4 3 4-3 4ZM49-20l3-3 3 3-3 3ZM44 18l2-3 2 3-2 3ZM23 50l2-4 2 4-2 4ZM-37 39l2-3 2 3-2 3ZM-51 12l2-3 2 3-2 3Z"/>
         </svg>
       </div>
     </div>
@@ -257,6 +263,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=24"></script>
+  <script type="module" src="js/main.js?v=25"></script>
 </body>
 </html>

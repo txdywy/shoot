@@ -378,8 +378,39 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-streak.show::after { animation: fire 0.6s ease infinite alternate; }
 @keyframes fire { to { opacity: 1; } }
 
-/* Power gauge: reserve the rim and center of the screen for gameplay.
-   Fill/tip and the bounded burst only animate transform/opacity. */
+/* The court response lives in two narrow side strips. Neither the
+   reticle nor the hoop gets a full-screen flash or an input overlay. */
+.court-light { display: none; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.court-light[data-light=perfect] { display: block; }
+.court-light i {
+  --edge: 0%;
+  --light-dir: 90deg;
+  position: absolute; inset-block: 0; width: clamp(46px, 15vw, 152px);
+  background:
+    radial-gradient(ellipse 90% 11% at var(--edge) 30%,#fff3c6de, #ffb94f44 40%,transparent),
+    radial-gradient(ellipse 100% 31% at var(--edge) 45%,#ffcf769b,transparent),
+    radial-gradient(ellipse 92% 34% at var(--edge) 69%,#a963fa95,transparent),
+    linear-gradient(var(--light-dir),#eab36d40,transparent 86%);
+  -webkit-mask-image: linear-gradient(0deg,transparent,#000 19%,#000 81%,transparent);
+  mask-image: linear-gradient(0deg,transparent,#000 19%,#000 81%,transparent);
+  opacity: 0;
+  transform-origin: left center;
+  animation: court-light .69s .07s cubic-bezier(.13,.59,.25,1) both;
+}
+.court-light i:first-child { left: 0; }
+.court-light i:last-child {
+  right: 0; --edge: 100%; --light-dir: 270deg;
+  transform-origin: right center; animation-delay: .12s;
+}
+@keyframes court-light {
+  0% { transform: scale(.48,.67); opacity: 0; }
+  22% { opacity: .82; }
+  54% { opacity: .39; }
+  100% { transform: scale(1,1); opacity: 0; }
+}
+
+/* Side-mounted meter: buildup -> sweet spot -> release, with static
+   gradients and short, composited transform/opacity animations. */
 .meter {
   position: absolute;
   right: max(17px, 7vw, calc(env(safe-area-inset-right) + 12px));
@@ -393,6 +424,39 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   transition: opacity .13s ease-out;
 }
 .meter.show { opacity: 1; }
+.meter-bank {
+  position: absolute; top: -4%; bottom: -4%; right: -8px; width: 4px;
+  display: grid; grid-template-rows: repeat(4,1fr); gap: 6px;
+}
+.meter-bank i {
+  border-radius: 3px;
+  background: linear-gradient(#86badd,#354977);
+  opacity: .27;
+}
+.meter[data-energy=gather] .meter-bank i:nth-last-child(-n+2),
+.meter[data-energy=surge] .meter-bank i:nth-last-child(-n+3),
+.meter[data-energy=sweet] .meter-bank i,
+.meter.perfect .meter-bank i {
+  opacity: 1; background: #97dfff; box-shadow: 0 0 9px #7365ff;
+}
+.meter[data-energy=surge] .meter-bank i:nth-last-child(-n+3) {
+  background: #72f5ff; box-shadow: 0 0 10px #4fe7ff;
+}
+.meter[data-energy=sweet] .meter-bank i {
+  background: #d3ffb1; box-shadow: 0 0 12px #91ffcf;
+}
+.meter.perfect .meter-bank i {
+  background: #fff2a4; box-shadow: 0 0 12px #ffc555;
+  animation: meter-bank-release .62s ease-out both;
+}
+.meter.perfect .meter-bank i:nth-child(2) { animation-delay: .03s; }
+.meter.perfect .meter-bank i:nth-child(3) { animation-delay: .06s; }
+.meter.perfect .meter-bank i:nth-child(4) { animation-delay: .09s; }
+@keyframes meter-bank-release {
+  0% { transform: scaleX(.85); opacity: .44; }
+  23% { transform: scaleX(1.7); opacity: 1; }
+  100% { transform: none; opacity: .77; }
+}
 .meter-track {
   --charge: 0;
   position: absolute; inset: 0;
@@ -417,6 +481,24 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
     linear-gradient(0deg,#6740d9 0%,#5858f0 28%,#2fcaff 67%,#67ffe8 100%);
 }
 .meter.show :is(.meter-fill,.meter-tip) { will-change: transform; }
+.meter-current {
+  position: absolute; inset: 0;
+  background: linear-gradient(160deg,transparent 27%,#aaefff8f 42%,#ecffff 49%,transparent 64%);
+  opacity: 0;
+  transform: translateY(78%);
+}
+.meter[data-energy=surge] .meter-current { animation: meter-current .68s ease-out both; }
+.meter[data-energy=sweet] .meter-current { animation: meter-sweet .38s ease-out both; }
+@keyframes meter-current {
+  from { transform: translateY(78%); opacity: 0; }
+  24% { opacity: .64; }
+  to { transform: translateY(-85%); opacity: 0; }
+}
+@keyframes meter-sweet {
+  from { transform: translateY(65%); opacity: .13; }
+  28% { opacity: .86; }
+  to { transform: translateY(-65%); opacity: 0; }
+}
 .meter-ticks {
   inset: 0;
   background:
@@ -437,7 +519,14 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   border-radius: 3px;
   background: #cefbff; box-shadow: 0 0 7px #85eaff;
 }
-.meter[data-ready] .meter-track { border-color: #8dffce; }
+.meter[data-energy=gather] .meter-track { border-color: #b79afd; }
+.meter[data-energy=surge] .meter-track {
+  border-color: #8beeff; box-shadow: 0 0 0 2px #09243f, 0 0 16px #56bfff8c;
+}
+.meter[data-ready] .meter-track {
+  border-color: #caffde; box-shadow: 0 0 0 2px #79ffb572, 0 0 22px #5bffbfab;
+}
+.meter[data-ready] .meter-zone { background-color: #6afa9b85; }
 .meter[data-ready] .meter-tip::after { background: #f6ffcf; box-shadow: 0 0 10px #a5ffc2; }
 .meter[data-phase=fall] .meter-fill {
   background: linear-gradient(90deg,#fff0,#fff6 48%,#ffecbf00 74%), linear-gradient(0deg,#8a37a5,#f06465 59%,#ffbe70);
@@ -454,39 +543,61 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   box-shadow: 0 0 0 2px #ffd783a5, 0 0 15px #ffc55bcc;
 }
 .meter.perfect .meter-mark { background: #fff4a6; box-shadow: 0 0 7px #ffe079; }
-.meter-impact { display: none; position: absolute; left: 50%; bottom: var(--impact-at, 50%); z-index: 3; }
+.meter-impact { display: none; position: absolute; left: 50%; bottom: var(--impact-at,50%); z-index: 3; }
 .meter.perfect.show .meter-impact { display: block; }
-.meter-burst {
-  position: absolute; width: clamp(88px, 27vw, 126px); height: auto;
-  left: 0; top: 0; transform: translate(-50%, -50%);
-  overflow: visible;
+.meter-bloom, .meter-burst {
+  position: absolute; left: 0; top: 0;
+  width: clamp(124px, 36vw, 212px);
+  transform: translate(-50%,-50%);
 }
-.meter-ring, .meter-sparks, .meter-flare { transform-origin: 50% 50%; transform-box: view-box; }
-.meter-ring { fill: none; stroke-width: 2.2; animation: meter-impact-ring .52s cubic-bezier(.14,.68,.3,1) both; }
-.meter-ring-gold { stroke: #ffe69a; }
-.meter-ring-mint { stroke: #a0ffe6; animation-delay: .04s; }
+.meter-bloom {
+  aspect-ratio: 1;
+  padding: 0;
+}
+.meter-bloom::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 65% 9% at center,#fffae3 0%,#ffc9537d 22%,transparent 82%),
+    radial-gradient(ellipse 14% 58% at center,#ffebbc 3%,#ffb54f76 18%,transparent 85%),
+    radial-gradient(circle closest-side,#fff8cd 1%,#ffb247a8 20%,#e579e636 45%,transparent 87%);
+  animation: meter-bloom .44s cubic-bezier(.18,.68,.24,1) both;
+}
+.meter-burst { height: auto; overflow: visible; }
+.meter-ring,.meter-sparks,.meter-flare,.meter-embers { transform-origin: 50% 50%; transform-box: view-box; }
+.meter-ring { fill: none; stroke-width: 2.1; animation: meter-impact-ring .55s cubic-bezier(.14,.68,.3,1) both; }
+.meter-ring-gold { stroke: #ffe29a; }
+.meter-ring-mint { stroke: #b7fff0; stroke-width: 1.25; animation-delay: .075s; }
+.meter-ring-violet { stroke: #d7a8ff; stroke-width: 1.15; animation-delay: .15s; }
 .meter-sparks {
-  fill: none; stroke: #fff2b4; stroke-width: 2.4; stroke-linecap: round;
-  animation: meter-impact-sparks .43s cubic-bezier(.1,.7,.33,1) both;
+  fill: none; stroke: #fff2b4; stroke-width: 2.1; stroke-linecap: round;
+  animation: meter-impact-sparks .51s .045s cubic-bezier(.1,.7,.33,1) both;
 }
-.meter-flare { fill: #fff5bd; animation: meter-impact-flare .29s ease-out both; }
+.meter-flare { fill: #ffffe5; animation: meter-impact-flare .29s ease-out both; }
+.meter-embers { fill: #ffe2a3; animation: meter-impact-sparks .62s .14s ease-out both; }
+@keyframes meter-bloom {
+  0% { opacity: .86; transform: scale(.26,.65); }
+  26% { opacity: .87; transform: scale(.88,.92); }
+  100% { opacity: 0; transform: scale(1.15,1.05); }
+}
 @keyframes meter-impact-ring {
-  from { opacity: .95; transform: scale(.2); }
-  to { opacity: 0; transform: scale(1.3); }
+  from { opacity: .89; transform: scale(.22); }
+  29% { opacity: .72; }
+  to { opacity: 0; transform: scale(1.42); }
 }
 @keyframes meter-impact-sparks {
-  0% { opacity: 0; transform: scale(.35) rotate(-9deg); }
-  18% { opacity: 1; }
-  100% { opacity: 0; transform: scale(1.04) rotate(8deg); }
+  0% { opacity: 0; transform: scale(.42) rotate(-8deg); }
+  22% { opacity: .99; }
+  100% { opacity: 0; transform: scale(1.18) rotate(6deg); }
 }
 @keyframes meter-impact-flare {
-  0% { opacity: .85; transform: scale(.72); }
-  22% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(.55); }
+  0% { opacity: .84; transform: scale(.6); }
+  20% { opacity: .96; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.58); }
 }
 @media (prefers-reduced-motion: reduce) {
   .meter { transition: none; }
-  .meter.perfect.show .meter-impact { display: none; }
+  .meter.perfect.show .meter-impact, .court-light[data-light=perfect] { display: none; }
+  .meter .meter-current, .meter.perfect .meter-bank i { animation: none !important; }
 }
 
 .feedback {
