@@ -1755,7 +1755,7 @@ function celebrateMake(g, f) {
   $('popups').replaceChildren();
   const rim = rimOnScreen();
   fx.score(plan, rim);
-  world.hoopFx?.play(plan.hoop);
+  if (fx.tier !== 'min') world.hoopFx?.play(plan.hoop);
 
   // 大字标题
   fxBanner.hidden = true;
@@ -2174,7 +2174,7 @@ function stepGame(g, dt) {
     }
     handleEvents(g, f);
     world.placeFlying(f.slot, f.phys.p, f.phys.w, dt);
-    if (f.trail && !f.decided) world.hoopFx?.trail(f.slot, f.trail, dt);
+    if (f.trail && !f.decided && fx.tier !== 'min') world.hoopFx?.trail(f.slot, f.trail, dt);
     if (f.slot.mesh.scale.x < 1) f.slot.mesh.scale.setScalar(Math.min(1, f.slot.mesh.scale.x + dt * 3.5));
     if (!f.decided && isDecided(f.phys)) {
       f.decided = true;
