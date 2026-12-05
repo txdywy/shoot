@@ -72,3 +72,15 @@ test('a level that keeps proving too slow is retried less and less often', () =>
   assert.ok(ups <= downs);
   assert.ok(changes.length >= before);
 });
+
+test('skipped celebration frames keep the slow-device measurement instead of resetting it', () => {
+  const changes = [];
+  const q = createQuality({setPixelRatio: (v) => changes.push(v)}, {dpr: 3, coarse: true, forced: 0});
+  let at = 0;
+  // 一直 30ms 一帧，每 2.4 秒进一球，其中 1.2 秒在庆祝
+  for (let cycle = 0; cycle < 20; cycle += 1) {
+    for (let i = 0; i < 40; i += 1) { at += 30; q.sample(.03, at); }
+    for (let i = 0; i < 40; i += 1) { at += 30; q.skip(at); }
+  }
+  assert.ok(q.level < 1.5, `level stayed at ${q.level}`);
+});

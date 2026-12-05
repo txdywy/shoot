@@ -3,7 +3,7 @@ import { createTeamMark } from './team-marks.js';
 import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
-import { createWorld } from './scene.js?v=4';
+import { createWorld } from './scene.js?v=5';
 import { createFx, detectFxTier } from './fx.js?v=2';
 import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
@@ -1969,7 +1969,7 @@ function frame(t) {
   if (g && !g.finished) {
     // 庆祝那一两秒是短暂的高峰，不拿它来降 3D 清晰度（换分辨率本身会卡一下）；
     // 特效自己会量帧时间，吃力就改放精简版
-    if (now() < (g.celebrateUntil || 0)) world.quality.sample(1, t);
+    if (now() < (g.celebrateUntil || 0)) world.quality.skip(t);
     else world.quality.sample(frameGap, t);
     // 手机上 3D 已经降清晰度说明吃力了，粒子也跟着减量
     if (!FX_FORCED) fx.setLite((COARSE && world.quality.level < 1.5) || fx.slow);
