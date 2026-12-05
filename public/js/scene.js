@@ -288,6 +288,11 @@ export function createQuality(renderer, {
 
   return {
     get level() { return level; },
+    // Skip a frame without measuring it (e.g. a short celebration peak): keeps
+    // what the window has gathered so far and does not count as a pause.
+    skip(at = performance.now()) {
+      last = at;
+    },
     sample(dt, at = performance.now()) {
       if (fixed || !Number.isFinite(dt) || dt <= 0) return;
       if (dt >= 0.55 || (last !== null && at - last >= 550)) {
