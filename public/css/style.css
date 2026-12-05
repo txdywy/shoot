@@ -383,17 +383,25 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .court-light { display: none; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .court-light[data-light=perfect] { display: block; }
 .court-light i {
-  position: absolute; top: 5%; bottom: 5%; width: clamp(38px, 13vw, 138px);
+  --edge: 0%;
+  --light-dir: 90deg;
+  position: absolute; inset-block: 0; width: clamp(46px, 15vw, 152px);
   background:
-    linear-gradient(90deg,#ffca5966,transparent 82%),
-    radial-gradient(ellipse at 0 29%,#ffdf9fc9,transparent 68%),
-    radial-gradient(ellipse at 0 75%,#b46aff83,transparent 67%);
+    radial-gradient(ellipse 90% 11% at var(--edge) 30%,#fff3c6de, #ffb94f44 40%,transparent),
+    radial-gradient(ellipse 100% 31% at var(--edge) 45%,#ffcf769b,transparent),
+    radial-gradient(ellipse 92% 34% at var(--edge) 69%,#a963fa95,transparent),
+    linear-gradient(var(--light-dir),#eab36d40,transparent 86%);
+  -webkit-mask-image: linear-gradient(0deg,transparent,#000 19%,#000 81%,transparent);
+  mask-image: linear-gradient(0deg,transparent,#000 19%,#000 81%,transparent);
   opacity: 0;
   transform-origin: left center;
   animation: court-light .69s .07s cubic-bezier(.13,.59,.25,1) both;
 }
 .court-light i:first-child { left: 0; }
-.court-light i:last-child { right: 0; scale: -1 1; animation-delay: .12s; }
+.court-light i:last-child {
+  right: 0; --edge: 100%; --light-dir: 270deg;
+  transform-origin: right center; animation-delay: .12s;
+}
 @keyframes court-light {
   0% { transform: scale(.48,.67); opacity: 0; }
   22% { opacity: .82; }
