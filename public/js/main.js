@@ -49,6 +49,8 @@ if (store.get('difficultyDefault', null) !== 'easy') {
 const settings = {
   difficulty: store.get('difficulty', 'easy'),
   music: store.get('music', true),
+  // 炸裂进球特效（大字标题、光芒、礼花、金币、彩蛋）；关掉后只留篮筐一圈小光和分数
+  bigFx: store.get('bigFx', true),
   hintSeen: store.get('hintSeenSwipe', false),
 };
 setMusic(settings.music);
@@ -137,6 +139,11 @@ function refreshHome() {
     button.textContent = settings.music ? '音乐 开' : '音乐 关';
     button.setAttribute('aria-pressed', String(settings.music));
   }
+  for (const id of ['fxBtn', 'pauseFxBtn']) {
+    const button = $(id);
+    button.textContent = settings.bigFx ? '炸裂特效 开' : '炸裂特效 关';
+    button.setAttribute('aria-pressed', String(settings.bigFx));
+  }
 }
 
 $('diffSeg').addEventListener('click', (e) => {
@@ -153,6 +160,16 @@ for (const id of ['musicBtn', 'pauseMusicBtn']) {
     store.set('music', settings.music);
     setMusic(settings.music);
     if (settings.music) unlockAudio();
+    refreshHome();
+  });
+}
+
+for (const id of ['fxBtn', 'pauseFxBtn']) {
+  $(id).addEventListener('click', () => {
+    settings.bigFx = !settings.bigFx;
+    store.set('bigFx', settings.bigFx);
+    if (!settings.bigFx) clearCelebration();
+    sfx.click();
     refreshHome();
   });
 }
@@ -1763,6 +1780,7 @@ function celebrateMake(g, f) {
     shooter: s && { id: s.id, colors: s.colors, nameEn: s.nameEn },
   });
   if (!plan) return null;
+  if (!settings.bigFx) return plainMake(g, f, plan);
   const bannerWasUp = !fxBanner.hidden;
   resetOverlays();
   $('popups').replaceChildren();
@@ -1815,6 +1833,32 @@ function celebrateMake(g, f) {
   if (plan.vibrate) vibrate(plan.vibrate);
   g.celebrateUntil = now() + plan.holdMs / 1000 + 0.35;
   return plan;
+}
+
+// 炸裂特效关掉时的进球反馈：篮筐一圈小光和几颗火花、一行小字、+N 飞向比分牌，不挡视线也不占节奏
+function plainMake(g, f, plan) {
+  resetOverlays();
+  $('popups').replaceChildren();
+  const rim = rimOnScreen();
+  fx.score({ ...plan, level: 1, confetti: 0, coins: 0, shells: 0, embers: 0, glitter: 0, motif: null }, rim);
+  const el = document.createElement('div');
+  el.className = 'pop made';
+  el.textContent = plan.sub.split(' · ').filter((t) => !/分$/.test(t)).join(' · ');
+  $('popups').appendChild(el);
+  setTimeout(() => el.remove(), 1000);
+  if (!f.shot.practice) {
+    if (!scoreRect) scoreRect = $('hudScore').getBoundingClientRect();
+    const box = scoreRect;
+    fxPlus.textContent = `+${f.shot.points}`;
+    fxPlus.classList.toggle('money', f.shot.type === 'money');
+    fxPlus.style.setProperty('--x', `${Math.round(rim.x)}px`);
+    fxPlus.style.setProperty('--y', `${Math.round(rim.y - rim.r * 1.6)}px`);
+    fxPlus.style.setProperty('--dx', `${Math.round(box.left + box.width / 2 - rim.x)}px`);
+    fxPlus.style.setProperty('--dy', `${Math.round(box.top + box.height / 2 - rim.y + rim.r * 1.6)}px`);
+    replay(fxPlus, 'data-on');
+    fxLater(1050, () => fxPlus.removeAttribute('data-on'));
+  }
+  return { ...plan, level: 1, plain: true };
 }
 
 function resolveShot(g, f) {

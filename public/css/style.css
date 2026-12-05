@@ -689,6 +689,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   animation: pop 1.1s ease forwards;
 }
 .pop.miss { color: rgba(255, 255, 255, 0.7); font-size: 22px; }
+.pop.made { color: #ffe08a; font-size: 22px; letter-spacing: 0.04em; }
 @keyframes pop { 0% { opacity: 0; transform: translate(-50%, 20px) scale(0.5); } 20% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 35% { transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -40px); } }
 
 .countdown {
