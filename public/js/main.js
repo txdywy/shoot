@@ -1746,6 +1746,7 @@ function celebrateMake(g, f) {
     shooter: s && { id: s.id, colors: s.colors, nameEn: s.nameEn },
   });
   if (!plan) return null;
+  $('popups').replaceChildren();
   const rim = rimOnScreen();
   fx.score(plan, rim);
   world.hoopFx?.play(plan.hoop);
