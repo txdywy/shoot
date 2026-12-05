@@ -268,6 +268,20 @@ async function checkScoreFx(page, mobile) {
   } finally {
     await page.emulateMedia({reducedMotion:'no-preference'});
   }
+  // 炸裂特效开关：从暂停菜单关掉后，进球只有一行小字和篮筐小光，没有大标题、边缘光和 3D 光柱；选择会记住
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pauseFxBtn').click();
+  assert.equal(await page.locator('#pauseFxBtn').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => localStorage.getItem('shoot.bigFx')), 'false');
+  await page.locator('#pause [data-action="resume"]').click();
+  const plain = await simulate('swish',true,5);
+  assert.deepEqual([plain.made, plain.hidden, plain.flash, plain.hoop], [true, true, null, 0]);
+  if (plain.tier !== 'min') assert.ok(plain.particles > 0 && plain.particles < perfect.particles, `plain particles ${plain.particles}`);
+  assert.match(await page.locator('#popups .pop.made').textContent(), /完美空心/);
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pauseFxBtn').click();
+  assert.equal(await page.locator('#pauseFxBtn').getAttribute('aria-pressed'), 'true');
+  await page.locator('#pause [data-action="resume"]').click();
 }
 
 async function targetMs(page) {
