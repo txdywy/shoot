@@ -188,7 +188,7 @@ const references = {
 
 export const photoPortraitReferences = Object.freeze(Object.assign(Object.create(null), references));
 // Version changed players individually so all previously deployed URLs stay immutable.
-const revisions = new Map([['lebron', 'v5'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
+const revisions = new Map([['lebron', 'v6'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
 const curryReactions = Object.freeze({ made: 'curry-made', miss: 'curry-miss', hot: 'curry-focus' });
 const warmed = new Set();
 
