@@ -6,7 +6,7 @@ import { SHOOTERS } from '../public/js/shooters.js';
 import { portraitMarkup } from '../public/js/portraits.js';
 import { photoPortraitAsset, photoPortraitReferences } from '../public/js/photo-portraits.js';
 
-const revisions = new Map([['lebron', 'v5'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
+const revisions = new Map([['lebron', 'v6'], ['allen', 'v4'], ['lillard', 'v4'], ['richardson', 'v4']]);
 
 test('43 athletes have real-photo provenance and distinct, local, small transparent game portraits', () => {
   assert.equal(Object.keys(photoPortraitReferences).length, SHOOTERS.length);
@@ -56,6 +56,7 @@ test('the four photo-based redraws have correct attribution and immutable URLs',
   assert.equal(readdirSync(new URL('../public/portraits/v3/', import.meta.url)).length, 4);
   assert.deepEqual(readdirSync(new URL('../public/portraits/v4/', import.meta.url)).sort(), ['allen.webp', 'lillard.webp', 'richardson.webp']);
   assert.deepEqual(readdirSync(new URL('../public/portraits/v5/', import.meta.url)), ['lebron.webp']);
+  assert.deepEqual(readdirSync(new URL('../public/portraits/v6/', import.meta.url)), ['lebron.webp']);
   for (const id of revisions.keys()) {
     const ref = photoPortraitReferences[id];
     assert.equal(new URL(ref.url).hostname, 'commons.wikimedia.org');
