@@ -229,7 +229,7 @@ async function checkScoreFx(page, mobile) {
         title: el.hidden ? null : el.querySelector('.fx-title').textContent,
         sub: el.hidden ? null : el.querySelector('.fx-sub').textContent,
         particles: fx.alive, tier: fx.tier,
-        flash: document.getElementById('fxFlash').dataset.flash ?? null,
+        flash: fx.flash,
         hoop: world.hoopFx.alive,
         pointer: getComputedStyle(el).pointerEvents,
       };

@@ -44,8 +44,6 @@ const HOOP_COLORS = {
 };
 
 const FLASH = { 3: 'gold', 4: 'gold', 5: 'white' };
-const SHAKE = [0, 0, 0.006, 0.014, 0.022, 0.032];
-const ZOOM = [1, 1, 1.012, 1.03, 1.045, 1.065];
 const CONFETTI = [0, 0, 0, 70, 120, 210];
 const SHELLS = [0, 0, 0, 2, 4, 9];
 const HOLD_MS = [0, 950, 1050, 1350, 1550, 2100];
@@ -153,8 +151,6 @@ export function planCelebration(shot) {
     motif,
     flash: level >= 3 ? (kind === 'buzzer' ? 'red' : fiery ? 'fire' : FLASH[level]) : null,
     rays: level >= 3,
-    shake: SHAKE[level],
-    zoom: ZOOM[level],
     hoop: { color: HOOP_COLORS[kind] ?? HOOP_COLORS.make, level, pillar: level >= 3 },
     jumbotron: level >= 3 ? [title, sub.split(' · ')[0] || grade, shot.shooter?.nameEn?.toUpperCase?.() || ''] : null,
     vibrate: BUZZ[level],

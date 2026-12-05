@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js';
 import { createArms } from './arms.js';
-import { createHoopFx } from './hoop-fx.js';
+import { createHoopFx } from './hoop-fx.js?v=2';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
   spotPosition,

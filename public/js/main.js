@@ -3,9 +3,9 @@ import { createTeamMark } from './team-marks.js';
 import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
-import { createWorld } from './scene.js?v=3';
-import { createFx, detectFxTier } from './fx.js';
-import { planCelebration, rackSweep } from './celebrate.js';
+import { createWorld } from './scene.js?v=4';
+import { createFx, detectFxTier } from './fx.js?v=2';
+import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
   Round, buildSpots, ROUND_SECONDS, TIEBREAK_SECONDS, qualify, finalOrder, champion, rank,
@@ -76,13 +76,12 @@ const meter = $('meter');
 const fxCanvas = $('fxCanvas');
 const fxBanner = $('fxBanner');
 const hudSpot = $('hudSpot');
-const fxFlash = $('fxFlash');
-const fxRays = $('fxRays');
 const fxPlus = $('fxPlus');
 // 2D 粒子层：手机上自动降档，系统开了“减少动态效果”就不放粒子
 const fx = createFx(fxCanvas, { tier: detectFxTier(window) });
 fx.resize(viewportW, viewportH);
 let meterRect = null;
+let scoreRect = null;
 const FX_FORCED = /[?&]fx=/.test(location.search);
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const swipeGuide = $('swipeGuide');
@@ -94,6 +93,7 @@ function resize() {
   world.resize(w, h);
   fx.resize(w, h);
   meterRect = null;
+  scoreRect = null;
   focalY = h / (2 * Math.tan(camera.fov * Math.PI / 360));
 }
 window.addEventListener('resize', resize);
@@ -984,6 +984,9 @@ function setupHud() {
   setPortrait(g, 'ready');
   updateStamina(g);
   $('hudScore').textContent = '0';
+  scoreRect = null;
+  // 这位射手的球队配色先画好，彩带第一次用到时不用现画
+  if (s?.colors) fx.prewarm([s.colors.accent, s.colors.base]);
   $('hudScore').classList.remove('bump');
   const practice = g.kind === 'practice';
   world.setClock(practice ? '' : '');
@@ -1295,6 +1298,8 @@ function startHold(at = now()) {
   unlockAudio();
   if (g) syncRoundTime(g, at);
   if (!canShoot(g, at)) return false;
+  // 下一球开始蓄力：篮筐附近的光芒、星芒、边缘光和标题马上让开，不挡视线、不打断节奏
+  calmCelebration();
   g.holding = true;
   g.holdStart = at;
   g.swipe = null;
@@ -1687,20 +1692,21 @@ function moveCamera(g, to, instant = false) {
 // 篮筐 3D 光效、2D 粒子、大字标题、屏幕边缘光、旋转光芒、镜头冲击、大屏和震动。
 const FLASHES = [0, 4, 6, 10, 14, 20];
 const BANNER_KIND = { swish: 'swish', money: 'money', deep: 'deep', fire: 'fire', legend: 'legend', buzzer: 'buzzer' };
-const RAY_COLOR = { swish: '#7ff4ff55', money: '#ff6a8a55', deep: '#8dff6e50', fire: '#ff7a2a60', legend: '#d59bff60', buzzer: '#ff4a4a60' };
+const RAY_COLOR = { swish: '#7ff4ff', money: '#ff6a8a', deep: '#8dff6e', fire: '#ff7a2a', legend: '#d59bff', buzzer: '#ff4a4a' };
 const rimV = new THREE.Vector3();
 let fxTimers = [];
 let bigRestore = false;
-const punch = { t: 0, dur: 0, amp: 0, zoom: 1 };
 
 function fxLater(ms, fn) {
   fxTimers.push(setTimeout(fn, ms));
 }
 
-// 重新播放一个 CSS 动画：先拿掉开关，读一次布局，再打开
+// 重新播放一个 CSS 动画：先拿掉开关再打开。只有动画还在放时才需要读一次布局（读布局会卡一下）
 function replay(el, attr, value = '') {
-  el.removeAttribute(attr);
-  void el.offsetWidth;
+  if (el.hasAttribute(attr)) {
+    el.removeAttribute(attr);
+    void el.offsetWidth;
+  }
   el.setAttribute(attr, value);
 }
 
@@ -1710,8 +1716,6 @@ function resetOverlays() {
   fxTimers = [];
   fxBanner.hidden = true;
   hudSpot.classList.remove('fx-dim');
-  fxFlash.removeAttribute('data-flash');
-  fxRays.removeAttribute('data-on');
   fxPlus.removeAttribute('data-on');
   if (bigRestore) {
     bigRestore = false;
@@ -1724,7 +1728,15 @@ function clearCelebration() {
   fx.clear();
   fx.render();
   world.hoopFx?.reset();
-  endPunch();
+}
+
+function calmCelebration() {
+  fx.calm();
+  world.hoopFx?.calm();
+  if (!fxBanner.hidden && !fxBanner.classList.contains('out')) {
+    fxBanner.classList.add('out');
+    fxLater(340, () => { fxBanner.hidden = true; hudSpot.classList.remove('fx-dim'); });
+  }
 }
 
 function rimOnScreen() {
@@ -1751,6 +1763,7 @@ function celebrateMake(g, f) {
     shooter: s && { id: s.id, colors: s.colors, nameEn: s.nameEn },
   });
   if (!plan) return null;
+  const bannerWasUp = !fxBanner.hidden;
   resetOverlays();
   $('popups').replaceChildren();
   const rim = rimOnScreen();
@@ -1764,18 +1777,19 @@ function celebrateMake(g, f) {
   fxBanner.querySelector('.fx-eyebrow').textContent = plan.eyebrow;
   const title = fxBanner.querySelector('.fx-title');
   title.textContent = plan.title;
-  title.dataset.text = plan.title;
   title.style.setProperty('--len', String(Math.max(6, plan.title.length)));
   fxBanner.querySelector('.fx-sub').textContent = plan.sub;
   hudSpot.classList.add('fx-dim');
-  void fxBanner.offsetWidth;
+  // 从隐藏到显示动画会自己重新开始；只有上一条标题还挂着时才要强制重排一次
+  if (bannerWasUp) void fxBanner.offsetWidth;
   fxBanner.hidden = false;
   fxLater(plan.holdMs, () => fxBanner.classList.add('out'));
   fxLater(plan.holdMs + 340, () => { fxBanner.hidden = true; hudSpot.classList.remove('fx-dim'); });
 
   // +N 飞向比分牌
   if (!f.shot.practice) {
-    const box = $('hudScore').getBoundingClientRect();
+    if (!scoreRect) scoreRect = $('hudScore').getBoundingClientRect();
+    const box = scoreRect;
     fxPlus.textContent = `+${f.shot.points}`;
     fxPlus.classList.toggle('money', f.shot.type === 'money');
     fxPlus.style.setProperty('--x', `${Math.round(rim.x)}px`);
@@ -1787,19 +1801,9 @@ function celebrateMake(g, f) {
   }
 
   // 3 档以上：屏幕边缘光、篮筐后旋转光芒、镜头冲击、大屏换字
-  if (plan.flash) {
-    replay(fxFlash, 'data-flash', plan.flash);
-    fxLater(1600, () => fxFlash.removeAttribute('data-flash'));
-  }
-  if (plan.rays && fx.tier === 'high') {
-    fxRays.style.setProperty('--x', `${Math.round(rim.x)}px`);
-    fxRays.style.setProperty('--y', `${Math.round(rim.y)}px`);
-    fxRays.style.setProperty('--ray', RAY_COLOR[plan.kind] || '#ffd76a66');
-    fxRays.style.setProperty('--dur', `${(1 + plan.level * 0.2).toFixed(1)}s`);
-    replay(fxRays, 'data-on');
-    fxLater(1000 + plan.level * 200, () => fxRays.removeAttribute('data-on'));
-  }
-  if (plan.shake && fx.tier !== 'min') startPunch(plan.shake, plan.zoom, 0.35 + plan.level * 0.08);
+  // 边缘光和光芒都画在粒子画布上（以前用整屏的 CSS 混合层和超大锥形渐变，手机上很吃力）
+  if (plan.flash) fx.vignette(plan.flash, { gold: 0.9, fire: 1.2, red: 1.4, white: 1.5 }[plan.flash] || 0.9);
+  if (plan.rays && fx.tier === 'high') fx.rays(rim.x, rim.y, { color: RAY_COLOR[plan.kind] || '#ffd76a', life: 1 + plan.level * 0.2 });
   if (plan.jumbotron) {
     world.drawBig(...plan.jumbotron);
     bigRestore = true;
@@ -1811,37 +1815,6 @@ function celebrateMake(g, f) {
   if (plan.vibrate) vibrate(plan.vibrate);
   g.celebrateUntil = now() + plan.holdMs / 1000 + 0.35;
   return plan;
-}
-
-// 镜头冲击：轻微抖动 + 一下推近。手里有球在瞄准时不抖，免得准星对不上
-function startPunch(amp, zoom, dur) {
-  punch.t = 0;
-  punch.dur = dur;
-  punch.amp = amp;
-  punch.zoom = zoom;
-}
-function endPunch() {
-  punch.dur = 0;
-  if (camera.zoom !== 1) {
-    camera.zoom = 1;
-    camera.updateProjectionMatrix();
-  }
-}
-function applyPunch(g, dt) {
-  if (!punch.dur) return;
-  punch.t += dt;
-  const k = punch.t / punch.dur;
-  if (k >= 1 || g.holding) {
-    endPunch();
-    return;
-  }
-  const decay = (1 - k) ** 2;
-  const a = punch.amp * decay;
-  camera.rotateX(Math.sin(punch.t * 63) * a);
-  camera.rotateY(Math.sin(punch.t * 47 + 1.3) * a * 0.8);
-  const z = 1 + (punch.zoom - 1) * (k < 0.14 ? k / 0.14 : ((1 - k) / 0.86) ** 2);
-  camera.zoom = z;
-  camera.updateProjectionMatrix();
 }
 
 function resolveShot(g, f) {
@@ -1994,9 +1967,12 @@ function frame(t) {
   fx.update(dt);
   fx.render();
   if (g && !g.finished) {
-    world.quality.sample(frameGap, t);
+    // 庆祝那一两秒是短暂的高峰，不拿它来降 3D 清晰度（换分辨率本身会卡一下）；
+    // 特效自己会量帧时间，吃力就改放精简版
+    if (now() < (g.celebrateUntil || 0)) world.quality.sample(1, t);
+    else world.quality.sample(frameGap, t);
     // 手机上 3D 已经降清晰度说明吃力了，粒子也跟着减量
-    if (!FX_FORCED) fx.setLite(COARSE && world.quality.level < 1.5);
+    if (!FX_FORCED) fx.setLite((COARSE && world.quality.level < 1.5) || fx.slow);
   }
   if (stats) stats(t);
 }
@@ -2157,7 +2133,6 @@ function stepGame(g, dt) {
   world.armPose.hp = hp;
   world.armPose.d = HAND_D;
   placeCamera(motionCamera(camTmp, g.camPos, mo, stepBob));
-  applyPunch(g, dt);
   if (g.holding) {
     showReticle(g, projectReticle());
     const hold = swipe ? swipePoseTime(swipe, g.motion.plan) : Math.max(0, at - g.holdStart);

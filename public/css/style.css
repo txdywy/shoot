@@ -564,37 +564,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 /* ---------- 进球特效层 ---------- */
 .fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.fx-flash {
-  position: absolute; inset: 0; pointer-events: none; opacity: 0;
-  background: radial-gradient(ellipse 75% 65% at 50% 38%, transparent 40%, #ffbe3a55 72%, #ff8a0099);
-  mix-blend-mode: screen;
-}
-.fx-flash[data-flash] { animation: fx-flash .9s ease-out both; }
-.fx-flash[data-flash=fire] { background: radial-gradient(ellipse 75% 65% at 50% 40%, transparent 38%, #ff6a1a66 70%, #ff2a00aa); animation-duration: 1.2s; }
-.fx-flash[data-flash=red] { background: radial-gradient(ellipse 75% 65% at 50% 40%, #ffffff22, transparent 40%, #ff3b3b66 70%, #d0001aaa); animation-duration: 1.4s; }
-.fx-flash[data-flash=white] { background: radial-gradient(ellipse 80% 70% at 50% 36%, #ffffff55, #fff3c844 40%, #ffd23f77 72%, #ff9a00aa); animation-duration: 1.5s; }
-@keyframes fx-flash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
-
-/* 篮筐背后旋转的金色光芒 */
-.fx-rays {
-  position: absolute; left: var(--x, 50%); top: var(--y, 30%);
-  width: 0; height: 0; pointer-events: none; display: none;
-}
-.fx-rays[data-on] { display: block; }
-.fx-rays::before {
-  content: ''; position: absolute; left: 0; top: 0;
-  width: 150vmax; height: 150vmax; border-radius: 50%;
-  background: repeating-conic-gradient(from 0deg, var(--ray, #ffd76a66) 0deg 5deg, transparent 5deg 15deg);
-  -webkit-mask-image: radial-gradient(closest-side, #000 4%, #0009 30%, transparent 70%);
-  mask-image: radial-gradient(closest-side, #000 4%, #0009 30%, transparent 70%);
-  animation: fx-rays var(--dur, 1.6s) ease-out both;
-}
-@keyframes fx-rays {
-  0% { transform: translate(-50%, -50%) rotate(0) scale(.25); opacity: 0; }
-  18% { opacity: 1; }
-  100% { transform: translate(-50%, -50%) rotate(40deg) scale(1); opacity: 0; }
-}
-
 /* 大字标题：金属渐变字 + 描边厚度 + 扫光 */
 .fx-banner {
   position: absolute; left: 0; right: 0; top: 17%;
@@ -638,22 +607,16 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   background: linear-gradient(180deg, var(--c1) 0%, var(--c1) 30%, var(--c2) 52%, var(--c3) 100%);
   -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 3px 0 var(--edge)) drop-shadow(0 6px 0 #0008) drop-shadow(0 0 18px var(--glow));
+  /* 两层投影：描边厚度 + 发光。整块标题只做缩放和透明度动画，画一次就交给显卡 */
+  filter: drop-shadow(0 3px 0 var(--edge)) drop-shadow(0 0 14px var(--glow));
+  will-change: transform, opacity;
   animation: fx-title .62s cubic-bezier(.17, 1.6, .4, 1) both;
 }
 .fx-title { font-size: min(clamp(44px, 14vw, 96px), calc(94vw / (var(--len, 8) * .64))); }
 .fx-banner.l1 .fx-title { font-size: min(clamp(30px, 9vw, 58px), calc(94vw / (var(--len, 8) * .64))); filter: drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 0 10px var(--glow)); }
 .fx-banner.l2 .fx-title { font-size: min(clamp(38px, 11.5vw, 78px), calc(94vw / (var(--len, 8) * .64))); }
 .fx-banner.l5 .fx-title { font-size: min(clamp(46px, 15.5vw, 110px), calc(94vw / (var(--len, 8) * .64))); }
-.fx-title::after {
-  content: attr(data-text); position: absolute; inset: 0;
-  background: linear-gradient(105deg, transparent 38%, #ffffffee 48%, transparent 58%) no-repeat;
-  background-size: 300% 100%; background-position: 120% 0;
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: fx-shine .9s .35s ease-in-out both;
-}
-.fx-banner.l1 .fx-title::after { display: none; }
+
 .fx-sub {
   font: 900 clamp(14px, 4vw, 19px) var(--font); color: #fff;
   text-shadow: 0 2px 6px #000, 0 0 12px var(--glow);
@@ -666,7 +629,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   100% { transform: scale(1); }
 }
 @keyframes fx-eyebrow { from { transform: translateY(10px) scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes fx-shine { from { background-position: 120% 0; } to { background-position: -20% 0; } }
 @keyframes fx-out { to { transform: translateY(-18px) scale(1.06); opacity: 0; } }
 
 /* +N 分 飞向比分牌 */
@@ -691,8 +653,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 @media (prefers-reduced-motion: reduce) {
   .meter-energy::after, .meter-zone i, .meter-tip i::after, .meter-halo { animation: none !important; }
-  .fx-rays, .fx-flash { display: none !important; }
-  .fx-title, .fx-title::after, .fx-eyebrow, .fx-sub, .fx-plus[data-on] { animation-duration: .01s !important; }
+  .fx-title, .fx-eyebrow, .fx-sub, .fx-plus[data-on] { animation-duration: .01s !important; }
 }
 
 .feedback {
