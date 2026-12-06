@@ -75,8 +75,10 @@ export function releasePlan(shooter, ideal, jump, gravity) {
   const up = Math.sqrt(2 * jump / gravity);
   const liftTime = up * (shooter.releasePhase ?? 0.86);
   const peak = ideal + up - liftTime;
-  return { ...jumpTiming(peak, jump, gravity), ideal, peak, liftTime,
-    sweetPower: shooter.sweetPower ?? 0.82, land: peak + up * DESCENT_SCALE };
+  // descent: how much slower the fall is drawn than the rise (the jump-shot mode floats longer).
+  const descent = shooter.descent ?? DESCENT_SCALE;
+  return { ...jumpTiming(peak, jump, gravity), ideal, peak, liftTime, g: gravity, descent,
+    sweetPower: shooter.sweetPower ?? 0.82, land: peak + up * descent };
 }
 export function idealJumpHeight(shooter, jump) {
   const u = shooter.releasePhase ?? 0.86;

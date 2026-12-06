@@ -729,12 +729,90 @@ async function resultStory() {
   await context.close();
 }
 
+// 跳投练习：选点位 → 出手 → 比赛里换点位 → 结算；60 秒挑战和环游世界走到结算页
+async function jumpStory() {
+  const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  watch(page, 'jump');
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+  await page.goto(base + '?dpr=.65');
+  await page.waitForSelector('#home.show', { timeout: 20000 });
+  await page.click('#home [data-action="jump"]');
+  await page.locator('.shooter-card[data-shooter="curry"]').click();
+  await page.waitForSelector('#jump.show');
+  await assertStartVisible(page, '#jump [data-action="jump-go"]');
+  await page.locator('#jumpModes [data-jm="free"]').click();
+  assert.equal(await page.locator('#jumpCourt .spot').count(), 16);
+  await page.locator('#jumpCourt [data-spot="relbow"]').click();
+  assert.equal(await page.evaluate(() => window.__shoot.app.jumpSpot), 'relbow');
+  assert.equal(await page.locator('#jumpCourt .spot.on').getAttribute('data-spot'), 'relbow');
+  await page.screenshot({ path: path.join(out, 'jump-1-menu-phone.png') });
+  await page.click('#jump [data-action="jump-go"]');
+  await page.waitForFunction(() => window.__shoot.app.game?.kind === 'jump' && window.__shoot.app.game.started);
+  const setup = await page.evaluate(() => {
+    const g = window.__shoot.app.game;
+    return { phase: g.jumpShooter.releasePhase, jump: g.jumpShooter.motion.jump, spot: g.jump.spotId,
+      meter: document.getElementById('meter').classList.contains('jump'), bar: document.getElementById('jumpBar').classList.contains('show') };
+  });
+  assert.ok(setup.phase > 0.9 && setup.jump >= 0.34, JSON.stringify(setup));
+  assert.equal(setup.spot, 'relbow');
+  assert.ok(setup.meter && setup.bar);
+  await page.waitForTimeout(500);
+  await hold(page, 760);
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.practiceShots), 1);
+  await page.waitForFunction(() => window.__shoot.app.game.jump.shots === 1, null, { timeout: 8000 });
+  await page.locator('#jumpPick').click();
+  assert.equal(await page.locator('#jumpPicker').isVisible(), true);
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.picker), true);
+  await page.locator('#jumpPickerCourt [data-spot="top3"]').click();
+  assert.equal(await page.locator('#jumpPicker').isVisible(), false);
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.jump.spotId), 'top3');
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(out, 'jump-2-play-phone.png') });
+  await page.locator('#jumpEndBtn').click();
+  await page.waitForSelector('#jumpEnd.show', { timeout: 6000 });
+  assert.match(await page.locator('#jumpEndPhase').innerText(), /自由跳投/);
+  await page.screenshot({ path: path.join(out, 'jump-3-end-phone.png') });
+
+  // 60 秒挑战：直接把时钟拨到 0，看结算
+  await page.click('#jumpEnd [data-action="jump-menu"]');
+  await page.waitForSelector('#jump.show');
+  await page.locator('#jumpModes [data-jm="clock"]').click();
+  await page.click('#jump [data-action="jump-go"]');
+  await page.waitForFunction(() => window.__shoot.app.game?.kind === 'jump' && window.__shoot.app.game.started && window.__shoot.app.game.jump.startedAt > 0, null, { timeout: 8000 });
+  await page.evaluate(() => { window.__shoot.app.game.jump.clockEnd = performance.now() / 1000 - 0.01; });
+  await page.waitForSelector('#jumpEnd.show', { timeout: 6000 });
+  assert.match(await page.locator('#jumpEndPhase').innerText(), /60 秒挑战/);
+
+  // 环游世界：10 站都投进就结束，用时进结算
+  await page.click('#jumpEnd [data-action="jump-menu"]');
+  await page.waitForSelector('#jump.show');
+  await page.locator('#jumpModes [data-jm="world"]').click();
+  assert.equal(await page.locator('#jumpCourt .spot').count(), 10);
+  await page.screenshot({ path: path.join(out, 'jump-4-world-menu-phone.png') });
+  await page.click('#jump [data-action="jump-go"]');
+  await page.waitForFunction(() => window.__shoot.app.game?.kind === 'jump' && window.__shoot.app.game.started && window.__shoot.app.game.jump.startedAt > 0, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.jump.spotId), 'rbase');
+  await page.evaluate(() => {
+    const { app, resolveShot } = window.__shoot;
+    const g = app.game;
+    for (let i = 0; i < 10; i++) {
+      resolveShot(g, { shot: { jump: true, practice: true, type: 'regular', points: 0, spotId: g.jump.spotId }, phys: { made: true } });
+    }
+  });
+  await page.waitForSelector('#jumpEnd.show', { timeout: 6000 });
+  assert.match(await page.locator('#jumpEndUnit').innerText(), /秒/);
+  assert.equal(await page.locator('#jumpEndCourt .spot').count(), 10);
+  await context.close();
+}
+
 try {
   if (process.env.SHOOT_RESULTS_ONLY !== '1') {
     await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
     await run({ viewport: { width: 1280, height: 760 } }, 'desktop');
   }
   await resultStory();
+  await jumpStory();
 } finally {
   await browser.close();
   server.close();
