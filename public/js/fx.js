@@ -982,16 +982,15 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         if (p.fo <= 0) p.t = p.life;
       }
       if (p.t >= p.life) {
-        if (p.kind === K_SHELL && p.burst) shellBurst(p.x, p.y, p.burst);
-        if (p.kind === K_METEOR) {
-          p.on = false;
-          alive -= 1;
-          burst(p.x, p.y, { n: 8, colors: ['gold', 'white', 'amber'], speed: [80, 260], life: [0.2, 0.4], g: 300, size: [1.4, 2.4] });
-          star(p.x, p.y, { color: p.color, size: 70, life: 0.22, grow: 1, spin: 3 });
-          continue;
-        }
+        // 先记下要用的值再熄灭：后面新生成的粒子可能正好复用这一颗
+        const { kind, x, y, burst: pb, color } = p;
         p.on = false;
         alive -= 1;
+        if (kind === K_SHELL && pb) shellBurst(x, y, pb);
+        else if (kind === K_METEOR) {
+          burst(x, y, { n: 8, colors: ['gold', 'white', 'amber'], speed: [80, 260], life: [0.2, 0.4], g: 300, size: [1.4, 2.4] });
+          star(x, y, { color, size: 70, life: 0.22, grow: 1, spin: 3 });
+        }
         continue;
       }
       const k = Math.exp(-p.drag * dt);
@@ -1006,16 +1005,19 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       else if (p.kind === K_FLAME) p.x += Math.sin(p.t * 14 + p.wob) * 40 * dt;
       else if (p.kind === K_SNOW) p.x += Math.sin(p.t * 2.4 + p.wob) * 22 * dt;
       else if (p.kind === K_METEOR && (!lite || Math.random() < 0.5)) {
-        const s = spawn(K_GLOW);
+        // 拖尾可能复用流星自己（池满时），所以位置和贴图先取出来
+        const mx = p.x, my = p.y, img = p.burst;
+        const s = img ? spawn(K_GLOW) : null;
         if (s) {
-          s.x = p.x; s.y = p.y; s.vx = rand(-15, 15); s.vy = rand(-15, 15); s.g = 0; s.drag = 2;
-          s.life = rand(0.18, 0.32); s.img = p.burst; s.size = rand(8, 14); s.size1 = 1;
+          s.x = mx; s.y = my; s.vx = rand(-15, 15); s.vy = rand(-15, 15); s.g = 0; s.drag = 2;
+          s.life = rand(0.18, 0.32); s.img = img; s.size = rand(8, 14); s.size1 = 1;
         }
       }
       else if (p.kind === K_SHELL && !lite && Math.random() < 0.9) {
+        const mx = p.x, my = p.y;
         const s = spawn(K_GLOW);
         if (s) {
-          s.x = p.x; s.y = p.y; s.vx = rand(-20, 20); s.vy = rand(10, 60); s.g = 120; s.drag = 1;
+          s.x = mx; s.y = my; s.vx = rand(-20, 20); s.vy = rand(10, 60); s.g = 120; s.drag = 1;
           s.life = rand(0.25, 0.45); s.img = glow(FX_COLORS.amber); s.size = rand(6, 12); s.size1 = 1;
         }
       }
