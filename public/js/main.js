@@ -4,7 +4,7 @@ import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } 
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js?v=5';
-import { createFx, detectFxTier } from './fx.js?v=4';
+import { createFx, detectFxTier } from './fx.js?v=5';
 import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
