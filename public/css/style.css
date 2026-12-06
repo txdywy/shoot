@@ -657,7 +657,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter[data-release=over] .meter-flash::after { display: block; border-color: #ff6a3a; box-shadow: 0 0 10px #ff2a1a99; width: 50px; height: 50px; }
 .meter:is([data-release=weak], [data-release=late], [data-release=timeout]) .meter-flash::before {
   width: 58px; height: 58px;
-  background: radial-gradient(closest-side, #c8c8d055, #8a8a9633 50%, transparent);
+  background: radial-gradient(closest-side, #dcdce488, #9a9aa644 50%, transparent);
   animation: meter-puff .6s ease-out both;
 }
 @keyframes meter-blade {

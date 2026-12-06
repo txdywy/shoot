@@ -235,8 +235,8 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       c.fillRect(0, 0, 48, 48);
     });
   }
-  const smokeDark = puff('34,32,36', 0.75);
-  const smokeLight = puff('150,150,160', 0.6);
+  const smokeDark = puff('92,86,94', 0.85);
+  const smokeLight = puff('190,190,200', 0.75);
   // 火苗：上尖下圆，底部白热，往外是火色
   const flameCache = new Map();
   function flame(color) {
@@ -556,7 +556,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   // base 带着槽底的位置和半宽，绿区里金焰会沿着整根槽两边往上窜。
   const acc = { a: 0, b: 0, c: 0, d: 0 };
   function tick(key, rate, dt) {
-    acc[key] += rate * dt * (lite ? 0.5 : 1);
+    acc[key] += rate * dt * (lite ? 0.6 : 1);
     const n = acc[key] | 0;
     acc[key] -= n;
     return n;
@@ -568,38 +568,38 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     let n;
     if (state === 'ignite') {
       // 冰：冰晶从顶端飘出来，冷气往下沉
-      n = tick('a', 12 + power * 20, dt);
+      n = tick('a', 24 + power * 30, dt);
       for (let i = 0; i < n; i += 1) {
         const p = spawn(K_SHARD);
         if (!p) return;
         const side = Math.random() < 0.5 ? -1 : 1;
         p.x = x + side * rand(2, half); p.y = y + rand(-3, 4);
         p.vx = side * rand(20, 70); p.vy = rand(-50, 10); p.g = 90; p.drag = 1.4;
-        p.life = rand(0.45, 0.8); p.size = rand(6, 11); p.size1 = 1.5;
+        p.life = rand(0.5, 0.85); p.size = rand(9, 16); p.size1 = 2;
         p.rot = Math.random() * TAU; p.vr = rand(-5, 5); p.img = shardSprite;
       }
-      n = tick('b', 6, dt);
+      n = tick('b', 10, dt);
       for (let i = 0; i < n; i += 1) {
         const p = spawn(K_GLOW);
         if (!p) return;
-        p.x = x + rand(-half, half); p.y = y + rand(0, 8);
-        p.vx = rand(-15, 15); p.vy = rand(10, 40); p.g = 20; p.drag = 1;
-        p.life = rand(0.5, 0.8); p.img = glow(FX_COLORS.ice); p.size = rand(10, 18); p.size1 = 22;
+        p.x = x + rand(-half, half); p.y = y + rand(-4, 8);
+        p.vx = rand(-25, 25); p.vy = rand(10, 40); p.g = 20; p.drag = 1;
+        p.life = rand(0.5, 0.8); p.img = glow(tint(pick(['ice', 'cyan']))); p.size = rand(14, 24); p.size1 = 30;
       }
     } else if (state === 'gather') {
       // 雷：电弧在顶端左右乱窜，偶尔顺着槽边往下爬
-      n = tick('a', 10, dt);
+      n = tick('a', 24, dt);
       for (let i = 0; i < n; i += 1) {
         const side = Math.random() < 0.5 ? -1 : 1;
         if (Math.random() < 0.3) {
-          bolt(x + side * half, y + 2, x + side * (half + rand(-2, 4)), y + rand(30, 70), { color: pick(['#b48cff', '#7fd0ff']), width: 2.4, jag: 0.12, life: rand(0.06, 0.1) });
+          bolt(x + side * half, y + 2, x + side * (half + rand(-2, 4)), y + rand(34, 80), { color: pick(['#b48cff', '#7fd0ff']), width: 2.8, jag: 0.12, life: rand(0.08, 0.14) });
         } else {
           const a = -Math.PI / 2 + side * rand(0.5, 1.5);
-          const L = rand(22, 50);
-          bolt(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, { color: pick(['#b48cff', '#8a7bff', '#7fd8ff']), width: rand(2.2, 3.4), life: rand(0.06, 0.12) });
+          const L = rand(28, 62);
+          bolt(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, { color: pick(['#b48cff', '#8a7bff', '#7fd8ff']), width: rand(2.6, 3.8), life: rand(0.08, 0.15) });
         }
       }
-      n = tick('b', 12, dt);
+      n = tick('b', 18, dt);
       for (let i = 0; i < n; i += 1) {
         const p = spawn(K_GLOW);
         if (!p) return;
@@ -654,11 +654,11 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         bolt(x, y, x + Math.cos(a) * rand(24, 48), y + Math.sin(a) * rand(24, 48), { color: '#ff3a4a', width: 2.8, life: 0.08 });
       }
       n = tick('d', 7, dt);
-      if (n) smoke(x, y - 4, { n, dark: true, size: [12, 46], life: [0.6, 1], alpha: 0.55, speed: [30, 90] });
+      if (n) smoke(x, y - 4, { n, dark: true, size: [14, 50], life: [0.6, 1], alpha: 0.75, speed: [30, 90] });
     } else if (state === 'fall') {
       // 熄火：灰烟往上飘，几颗火星往下掉
-      n = tick('a', 14, dt);
-      if (n) smoke(x, y - 2, { n, dark: Math.random() < 0.35, size: [10, 40], life: [0.7, 1.2], alpha: 0.5, speed: [15, 60] });
+      n = tick('a', 18, dt);
+      if (n) smoke(x, y - 2, { n, dark: Math.random() < 0.35, size: [12, 46], life: [0.7, 1.2], alpha: 0.8, speed: [15, 60] });
       n = tick('b', 3, dt);
       for (let i = 0; i < n; i += 1) {
         const p = spawn(K_GLOW);
@@ -696,13 +696,13 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       burst(x, y, { n: 44, colors: ['red', 'orange', 'amber', 'white'], speed: [300, 900], life: [0.3, 0.65], g: 700, size: [2, 4] });
       burst(x, y, { n: 12, colors: ['red', 'orange'], speed: [40, 220], life: [0.35, 0.6], g: 100, kind: 'glow', size: [1.8, 3] });
       flames(x, y, { n: 14, colors: ['red', 'ember', 'orange'], speed: [120, 380], spread: TAU, size: [14, 26], life: [0.25, 0.45], g: -120 });
-      smoke(x, y, { n: 9, dark: true, speed: [60, 200], spread: TAU, size: [16, 70], life: [0.9, 1.4], alpha: 0.6, rise: -50 });
+      smoke(x, y, { n: 12, dark: true, speed: [60, 220], spread: TAU, size: [18, 76], life: [0.9, 1.4], alpha: 0.85, rise: -50 });
       for (let i = 0; i < 3; i += 1) {
         const a = rand(0, TAU);
         bolt(x, y, x + Math.cos(a) * 60, y + Math.sin(a) * 60, { color: '#ff3a4a', width: 3, life: 0.12 });
       }
     } else if (grade === 'weak' || grade === 'late' || grade === 'timeout') {
-      smoke(x, y, { n: 7, dark: grade !== 'weak', speed: [20, 70], size: [10, 46], life: [0.8, 1.3], alpha: 0.5 });
+      smoke(x, y, { n: 11, dark: grade !== 'weak', speed: [25, 90], size: [14, 58], life: [0.8, 1.3], alpha: 0.85 });
       burst(x, y, { n: 6, colors: ['ember', 'orange'], speed: [30, 120], life: [0.35, 0.6], g: 320, kind: 'glow', size: [0.8, 1.2] });
     } else {
       burst(x, y, { n: 8, colors: ['silver', 'blue'], speed: [60, 200], life: [0.2, 0.4], g: 200, kind: 'glow', size: [1.2, 2] });
