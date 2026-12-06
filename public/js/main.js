@@ -4,7 +4,7 @@ import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } 
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
 import { createWorld } from './scene.js?v=5';
-import { createFx, detectFxTier } from './fx.js?v=3';
+import { createFx, detectFxTier } from './fx.js?v=4';
 import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
@@ -1179,6 +1179,9 @@ function layoutMeter(g) {
   g.sweetLo = lo / 100;
   g.sweetHi = hi / 100;
   Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
+  // 能量柱的元素分段（冰、雷、火、金）按这一球的绿区位置排
+  meter.style.setProperty('--lo', String(Math.round(lo * 10) / 1000));
+  meter.style.setProperty('--hi', String(Math.round(hi * 10) / 1000));
   // Pin the sweet-spot mark to the player's intended release, not the visual
   // midpoint of a timing band (the power curve is deliberately asymmetric).
   const sweet = 100 * plan.sweetPower;
@@ -1195,9 +1198,9 @@ function meterTip(power) {
   if (!meterRect) {
     const r = $('meterTrack').getBoundingClientRect();
     if (!r.height) return null;
-    meterRect = { x: r.left + r.width / 2, bottom: r.bottom, h: r.height };
+    meterRect = { x: r.left + r.width / 2, bottom: r.bottom, h: r.height, half: r.width / 2 };
   }
-  return { x: meterRect.x, y: meterRect.bottom - meterRect.h * Math.max(0, Math.min(1, power)) };
+  return { x: meterRect.x, y: meterRect.bottom - meterRect.h * Math.max(0, Math.min(1, power)), bottom: meterRect.bottom, half: meterRect.half };
 }
 
 // One CSS variable drives the fill and its leading edge through transforms.
@@ -1622,7 +1625,10 @@ function shoot(g, hold, swipe = null) {
   mark.style.display = 'block';
   mark.style.bottom = `${pct}%`;
   const cls = perfect ? 'perfect' : centered && ['perfect','good'].includes(judge.grade) ? 'good' : 'bad';
-  showMeterResult(g, cls, perfect ? 820 : 460, pct, fall ? 'late' : cls);
+  // 失误分三种样子：过力是爆火，力道不足是冒烟，下落出手是火灭了冒烟
+  const visual = fall ? 'late' : cls !== 'bad' ? cls
+    : pct / 100 > g.sweetHi ? 'over' : pct / 100 < g.sweetLo ? 'weak' : 'bad';
+  showMeterResult(g, cls, perfect ? 820 : visual === 'over' ? 560 : 460, pct, visual);
   const aimLabel = centered ? '' : ' · 准星偏离';
   const label = fall ? '下落出手' : judge.grade === 'perfect' && aimLabel ? '时机准确' : GRADE_TEXT[judge.grade];
   feedback(label + aimLabel, cls);
@@ -2158,7 +2164,7 @@ function stepGame(g, dt) {
     if (meter.hasAttribute('data-ready') !== ready) meter.toggleAttribute('data-ready', ready);
     const energy = updateChargeLights(g, phase, power, ready);
     const tip = meterTip(power);
-    if (tip) fx.charge(tip.x, tip.y, power, energy, dt);
+    if (tip) fx.charge(tip.x, tip.y, power, energy, dt, tip);
     if (swipe) updateSwipeGuide(g, swipe);
     // 球从胸前沿着身体举到出手点：每个人的出手点高低、偏右多少不同；一段式的人一路举上去不停顿
     const L = mo ? mo.lift : 0;

@@ -381,11 +381,12 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 @keyframes fire { to { opacity: 1; } }
 
 /* ---------- 蓄力槽 ----------
-   一根实心的金属槽，里面的能量像金属被烧红：越往上越热，
-   从暗红、正红、橙、琥珀一路到接近白热。颜色固定在槽的高度上，
-   蓄得越满，顶端越亮；光晕跟着蓄力慢慢变暖变亮，不用刺眼的霓虹边。
-   进绿区：整根亮一档、顶端白金，绿框变白，提示条变绿；
-   过力：整根压成暗红并闪；回落：降温变暗。
+   一根金属槽，里面的能量分四段“元素”往上烧，颜色按这一球的绿区位置排：
+   冰（冰蓝）→ 雷（电紫）→ 火（赤橙）→ 绿区里是金白色的“燃”，绿区上面是过热的血红。
+   蓄到哪一段，顶端就是那一段的颜色，槽边、光晕、顶端的小徽章（冰 / 雷 / 火 / 燃 / 爆 / 熄）
+   和画布上的粒子（冰晶、电弧、火苗、金焰、爆火、烟）都跟着换。
+   进绿区是最明显的一次变身：整根提亮、金焰沿着槽两边往上窜、外圈绿光；
+   过力：整根发红闪、冒黑烟和火星；回落：火灭了，变灰冒烟。
    能量柱用“外层下移、内层反向上移”的遮罩写法，只动 transform。 */
 .meter {
   position: absolute;
@@ -400,41 +401,49 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   transition: opacity .13s ease-out;
   --charge: 0;
   --impact-at: 50%;
+  --lo: .55;
+  --hi: .75;
 }
 .meter.show { opacity: 1; }
 .meter-halo {
   position: absolute; inset: -18% -95%;
-  background: radial-gradient(closest-side, #ff6a2a40, #ff3a1a14 55%, transparent);
-  opacity: calc(.08 + .6 * var(--charge));
+  background: radial-gradient(closest-side, #3fc8ff3d, #1f6fff14 55%, transparent);
+  opacity: calc(.3 + .5 * var(--charge));
   transition: opacity .25s ease;
 }
-.meter[data-ready] .meter-halo {
-  background: radial-gradient(closest-side, #ffd27a55, #ff9a3a1f 55%, transparent);
-  opacity: 1; animation: meter-breathe .6s ease-in-out infinite alternate;
+.meter[data-energy=gather] .meter-halo { background: radial-gradient(closest-side, #9a6bff4d, #5a3aff1a 55%, transparent); }
+.meter[data-energy=surge] .meter-halo { background: radial-gradient(closest-side, #ff5a1f5c, #ff2a0a1f 55%, transparent); opacity: .95; }
+.meter[data-energy=sweet] .meter-halo {
+  background: radial-gradient(closest-side, #ffe07a80, #ffa01a33 50%, #ff6a0a10 75%, transparent);
+  opacity: 1; animation: meter-breathe .5s ease-in-out infinite alternate;
 }
-.meter[data-energy=over] .meter-halo { background: radial-gradient(closest-side, #ff2a2a44, #a0001a18 55%, transparent); opacity: .9; }
-.meter[data-energy=fall] .meter-halo { opacity: .15; }
+.meter[data-energy=over] .meter-halo { background: radial-gradient(closest-side, #ff1a2a66, #b0001a22 55%, transparent); opacity: 1; animation: meter-flicker .2s steps(2) infinite; }
+.meter[data-energy=fall] .meter-halo { background: radial-gradient(closest-side, #8a8a9a2a, transparent 60%); opacity: .5; }
 .meter.perfect .meter-halo {
-  background: radial-gradient(closest-side, #fff0c0aa, #ffc24a66 40%, #ff8a1a22 70%, transparent);
+  background: radial-gradient(closest-side, #fff0c0cc, #ffc24a77 40%, #ff8a1a2a 70%, transparent);
   opacity: 1; animation: meter-halo-pop .7s ease-out both;
 }
-@keyframes meter-breathe { from { opacity: .65; } to { opacity: 1; } }
+.meter[data-release=over] .meter-halo {
+  background: radial-gradient(closest-side, #ffb08acc, #ff3a1a77 40%, #a0001a22 70%, transparent);
+  opacity: 1; animation: meter-halo-pop .55s ease-out both;
+}
+@keyframes meter-breathe { from { opacity: .7; } to { opacity: 1; } }
 @keyframes meter-halo-pop { 0% { transform: scale(.7); opacity: 1; } 30% { transform: scale(1.2); } 100% { transform: scale(1.05); opacity: 0; } }
 
 /* 槽身：枪灰色金属边 + 深色内胆，有厚度 */
 .meter-track {
   position: absolute; inset: 0;
   overflow: hidden; border-radius: inherit;
-  border: 2px solid #4a4f5e;
+  border: 2px solid #5aa8d8;
   background:
-    linear-gradient(90deg, #00000080, #ffffff0d 35%, #ffffff12 50%, #0000 65%, #000000a0),
-    linear-gradient(#14161f, #0b0c12);
-  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ffffff12, 0 6px 16px #000b, inset 0 3px 8px #000d, inset 0 -2px 6px #000a;
-  transition: border-color .18s ease, box-shadow .18s ease;
+    linear-gradient(90deg, #00000080, #ffffff0d 35%, #ffffff14 50%, #0000 65%, #000000a0),
+    linear-gradient(#141722, #0a0c13);
+  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ffffff14, 0 6px 16px #000b, inset 0 3px 8px #000d, inset 0 -2px 6px #000a;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 .meter-ticks {
   position: absolute; inset: 0; z-index: 1;
-  background: repeating-linear-gradient(to top, #ffffff26 0 1px, transparent 1px 10%);
+  background: repeating-linear-gradient(to top, #ffffff2e 0 1px, transparent 1px 10%);
   -webkit-mask-image: linear-gradient(90deg, #000 0 24%, transparent 24% 76%, #000 76%);
   mask-image: linear-gradient(90deg, #000 0 24%, transparent 24% 76%, #000 76%);
 }
@@ -451,39 +460,59 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   background: radial-gradient(closest-side, #8dffb455, transparent);
   animation: meter-breathe 1.4s ease-in-out infinite alternate;
 }
-.meter[data-ready] .meter-zone { border-color: #fff4cf; background: #fff2c81f; box-shadow: 0 0 10px #ffd27a99, inset 0 0 6px #fff4cf66; }
-.meter[data-ready] .meter-zone i { animation-duration: .6s; }
+.meter[data-energy=sweet] .meter-zone { border-color: #fff4cf; background: #fff2c824; box-shadow: 0 0 12px #ffd27aaa, inset 0 0 6px #fff4cf77; }
+.meter[data-energy=sweet] .meter-zone i { animation-duration: .5s; }
 .meter[data-energy=over] .meter-zone { border-color: #62f08f80; box-shadow: none; }
 
 .meter-fill {
   position: absolute; inset: 0; overflow: hidden;
   transform: translateY(calc(100% - 100% * var(--charge)));
 }
-/* 能量柱：烧红的渐变，柱体左右压暗显得有圆柱的厚度，高光很淡 */
+/* 能量柱：颜色停在槽的高度上，按绿区位置分段：冰 → 雷 → 火 → 金白（绿区）→ 血红（过热） */
 .meter-energy {
   position: absolute; inset: 0; overflow: hidden;
   transform: translateY(calc(-100% + 100% * var(--charge)));
   background:
-    linear-gradient(90deg, #00000073, #ffffff1a 36%, #ffffff2e 47%, #ffffff00 64%, #00000080),
-    linear-gradient(0deg, #2e0505 0%, #5c0b0b 12%, #9a1610 26%, #d0300f 40%, #f2560f 54%, #ff8020 67%, #ffab3a 79%, #ffd27a 90%, #fff0c8 100%);
+    linear-gradient(90deg, #00000052, #ffffff24 36%, #ffffff3d 47%, #ffffff00 64%, #00000066),
+    linear-gradient(0deg,
+      #0b3f8a 0%,
+      #1690f0 calc(var(--lo) * 16%),
+      #5fe4ff calc(var(--lo) * 30%),
+      #a8f4ff calc(var(--lo) * 34%),
+      #6a5cff calc(var(--lo) * 42%),
+      #a36bff calc(var(--lo) * 56%),
+      #e04cff calc(var(--lo) * 68%),
+      #ff2a4a calc(var(--lo) * 76%),
+      #ff4a12 calc(var(--lo) * 84%),
+      #ff8a12 calc(var(--lo) * 94%),
+      #ffcc2a calc(var(--lo) * 100%),
+      #fff4c4 calc((var(--lo) + var(--hi)) * 50%),
+      #ffd040 calc(var(--hi) * 100%),
+      #ff2232 calc(var(--hi) * 100% + 5%),
+      #a8001a 100%);
 }
-/* 状态叠层：进绿区提亮、过力压暗红、回落降温 */
+/* 状态叠层：进绿区提亮、过力压红闪、回落熄火变灰 */
 .meter-energy::before {
   content: ''; position: absolute; inset: 0; opacity: 0;
   transition: opacity .15s ease;
 }
-.meter[data-ready] .meter-energy::before { opacity: 1; background: linear-gradient(0deg, #ffffff00 20%, #fff3c84d 70%, #ffffff8c); }
-.meter[data-energy=over] .meter-energy::before { opacity: 1; background: #8a0010b3; animation: meter-flicker .28s steps(2) infinite; }
-.meter[data-phase=fall] .meter-energy::before { opacity: 1; background: #120a16c4; animation: none; }
-/* 热浪：一道很淡的亮带慢慢往上走 */
+.meter[data-energy=sweet] .meter-energy::before { opacity: 1; background: linear-gradient(0deg, #ffffff00 25%, #fff6d040 65%, #ffffff99); animation: meter-breathe .5s ease-in-out infinite alternate; }
+.meter[data-energy=over] .meter-energy::before { opacity: 1; background: linear-gradient(0deg, #4a000a99, #ff102a80); animation: meter-flicker .2s steps(2) infinite; }
+.meter[data-phase=fall] .meter-energy::before { opacity: 1; background: #1a1a20d0; animation: none; }
+/* 流光：一道亮带往上走，越接近绿区走得越快 */
 .meter-energy::after {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 200%;
-  background: linear-gradient(0deg, transparent 0 42%, #ffe2b026 50%, transparent 58% 100%);
-  animation: meter-flow 1.6s linear infinite;
+  background: linear-gradient(0deg, transparent 0 40%, var(--shine, #d8f6ff3a) 50%, transparent 60% 100%);
+  animation: meter-flow 2.2s linear infinite;
 }
+.meter[data-energy=gather] .meter-energy::after { --shine: #e8d8ff4a; animation-duration: 1.2s; }
+.meter[data-energy=surge] .meter-energy::after { --shine: #fff0c04d; animation-duration: .8s; }
+.meter[data-energy=sweet] .meter-energy::after { --shine: #ffffff73; animation-duration: .45s; }
+.meter[data-energy=over] .meter-energy::after { --shine: #ffd0c040; animation-duration: .35s; }
+.meter[data-phase=fall] .meter-energy::after { --shine: #ffffff12; animation-duration: 3s; }
 .meter:not(.show) .meter-energy::after { animation: none; }
 @keyframes meter-flow { from { transform: translateY(0); } to { transform: translateY(-50%); } }
-@keyframes meter-flicker { 50% { opacity: .6; } }
+@keyframes meter-flicker { 50% { opacity: .55; } }
 .meter.show :is(.meter-fill, .meter-energy, .meter-tip) { will-change: transform; }
 
 .meter-perfect {
@@ -498,18 +527,18 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter.perfect .meter-mark { background: #fff1b0; box-shadow: 0 0 8px #ffc83f; }
 .meter.bad .meter-mark { background: #ffb3ba; box-shadow: 0 0 6px #ff4d5e; }
 
-/* 能量柱顶端：一道发烫的亮边，不刺眼 */
+/* 能量柱顶端：发光的边，颜色跟着元素走；左边挂一个元素徽章 */
 .meter-tip {
   position: absolute; left: 0; right: 0; top: 0; height: 100%; z-index: 5;
   transform: translateY(calc(-100% * var(--charge)));
 }
 .meter-tip i {
   position: absolute; left: -20%; right: -20%; bottom: -4px; height: 8px; border-radius: 99px;
-  background: radial-gradient(closest-side, #fff4dc, #ffb25acc 50%, #ff6a2a00);
-  box-shadow: 0 0 8px #ff8a3a99;
+  background: radial-gradient(closest-side, #f4feff, #7fe6ffcc 50%, #3fa8ff00);
+  box-shadow: 0 0 8px #5fd8ff99;
 }
 .meter-tip i::after {
-  content: ''; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px;
+  content: ''; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px;
   transform: translate(-50%, -50%) rotate(45deg);
   background:
     linear-gradient(transparent 48%, #fff8e6 48% 52%, transparent 52%),
@@ -518,44 +547,86 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   -webkit-mask-image: radial-gradient(closest-side, #000, transparent);
   mask-image: radial-gradient(closest-side, #000, transparent);
 }
-.meter[data-ready] .meter-tip i {
-  left: -35%; right: -35%;
-  background: radial-gradient(closest-side, #fff, #ffe7a8 45%, #ffc24a00);
-  box-shadow: 0 0 10px #ffd27a, 0 0 18px #ffb03a88;
+.meter[data-energy=gather] .meter-tip i { background: radial-gradient(closest-side, #fbf4ff, #b48cffcc 50%, #7a4aff00); box-shadow: 0 0 9px #a070ffaa; animation: meter-flicker .14s steps(2) infinite; }
+.meter[data-energy=surge] .meter-tip i { left: -28%; right: -28%; height: 10px; background: radial-gradient(closest-side, #fff6d8, #ffa030dd 50%, #ff4a1200); box-shadow: 0 0 10px #ff7a2aaa; }
+.meter[data-energy=sweet] .meter-tip i {
+  left: -40%; right: -40%; height: 11px;
+  background: radial-gradient(closest-side, #fff, #ffe9a8 45%, #ffc24a00);
+  box-shadow: 0 0 12px #ffd27a, 0 0 22px #ffb03a99;
 }
-.meter[data-ready] .meter-tip i::after { opacity: .75; animation: meter-twinkle .8s linear infinite; }
-.meter[data-energy=over] .meter-tip i { background: radial-gradient(closest-side, #ffd0c0, #ff3a3acc 50%, #a0001a00); box-shadow: 0 0 8px #ff2a2a88; }
-.meter[data-phase=fall] .meter-tip i { background: radial-gradient(closest-side, #c9b8d8, #6a4a8a99 50%, transparent); box-shadow: none; }
+.meter[data-energy=sweet] .meter-tip i::after { opacity: .85; animation: meter-twinkle .7s linear infinite; }
+.meter[data-energy=over] .meter-tip i { background: radial-gradient(closest-side, #ffd8c8, #ff2a3add 50%, #a0001a00); box-shadow: 0 0 10px #ff1a2aaa; }
+.meter[data-phase=fall] .meter-tip i { background: radial-gradient(closest-side, #b8b8c4, #5a5a6a99 50%, transparent); box-shadow: none; animation: none; }
 @keyframes meter-twinkle { to { transform: translate(-50%, -50%) rotate(135deg); } }
 
-/* 槽身边框也跟着升温 */
-.meter[data-energy=gather] .meter-track { border-color: #6a4a46; }
-.meter[data-energy=surge] .meter-track { border-color: #a0563a; box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ff6a2a1f, 0 0 12px #ff5a1a44, 0 6px 16px #000b, inset 0 3px 8px #000d; }
-.meter[data-ready] .meter-track {
-  border-color: #ffd98a;
-  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3.5px #3fe07acc, 0 0 16px #ffb84a77, 0 6px 16px #000b, inset 0 3px 8px #000a;
+/* 元素徽章：冰 / 雷 / 火 / 燃 / 爆 / 熄，换段时弹一下 */
+.meter-buff {
+  position: absolute; right: calc(100% + 7px); bottom: -11px;
+  width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center;
+  font: 800 12px/1 system-ui, sans-serif; color: #e8fbff;
+  background: radial-gradient(circle at 35% 30%, #3fa8e8, #0b3f8a);
+  border: 1.5px solid #a8f0ff;
+  box-shadow: 0 0 8px #3fc8ff88, 0 2px 4px #000a;
+  text-shadow: 0 1px 2px #0008;
+  animation: buff-a .26s ease-out;
+}
+.meter-buff::before { content: '冰'; }
+.meter[data-energy=gather] .meter-buff { color: #fff; background: radial-gradient(circle at 35% 30%, #a070ff, #3a1a9a); border-color: #dccbff; box-shadow: 0 0 9px #9a6bffaa, 0 2px 4px #000a; animation-name: buff-b; }
+.meter[data-energy=gather] .meter-buff::before { content: '雷'; }
+.meter[data-energy=surge] .meter-buff { color: #fff6d8; background: radial-gradient(circle at 35% 30%, #ff7a2a, #a8200a); border-color: #ffc890; box-shadow: 0 0 10px #ff6a1aaa, 0 2px 4px #000a; animation-name: buff-a; }
+.meter[data-energy=surge] .meter-buff::before { content: '火'; }
+.meter[data-energy=sweet] .meter-buff {
+  width: 26px; height: 26px; bottom: -13px; font-size: 14px; color: #5a2a00;
+  background: radial-gradient(circle at 35% 30%, #fff8d8, #ffcc3a 55%, #e08a0a);
+  border-color: #fff; box-shadow: 0 0 0 2px #3fe07acc, 0 0 14px #ffc83f, 0 2px 4px #000a;
+  text-shadow: none; animation-name: buff-b;
+}
+.meter[data-energy=sweet] .meter-buff::before { content: '燃'; }
+.meter[data-energy=over] .meter-buff { color: #fff; background: radial-gradient(circle at 35% 30%, #ff4a4a, #8a0010); border-color: #ffb0b0; box-shadow: 0 0 10px #ff1a2aaa, 0 2px 4px #000a; animation: buff-a .2s ease-out, meter-flicker .2s .2s steps(2) infinite; }
+.meter[data-energy=over] .meter-buff::before { content: '爆'; }
+.meter[data-energy=fall] .meter-buff { color: #c8c8d0; background: radial-gradient(circle at 35% 30%, #5a5a66, #24242c); border-color: #8a8a96; box-shadow: 0 2px 4px #000a; animation-name: buff-b; }
+.meter[data-energy=fall] .meter-buff::before { content: '熄'; }
+.meter:not([data-energy]) .meter-buff { display: none; }
+@keyframes buff-a { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: none; } }
+@keyframes buff-b { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: none; } }
+
+/* 槽身边框跟着元素换色 */
+.meter[data-energy=gather] .meter-track { border-color: #9a7cff; box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #8a6bff2a, 0 0 10px #8a5aff44, 0 6px 16px #000b, inset 0 3px 8px #000d; }
+.meter[data-energy=surge] .meter-track { border-color: #ff7a3a; box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ff6a2a33, 0 0 14px #ff4a1a66, 0 6px 16px #000b, inset 0 3px 8px #000d; }
+.meter[data-energy=sweet] .meter-track {
+  border-color: #ffe08a;
+  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3.5px #3fe07add, 0 0 20px #ffb84a99, 0 6px 16px #000b, inset 0 3px 8px #000a;
   animation: meter-pop .22s ease-out;
 }
 .meter[data-energy=over] .meter-track {
-  border-color: #d0303a;
-  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ff2a2a55, 0 0 12px #ff1a1a55, 0 6px 16px #000b, inset 0 3px 8px #000d;
-  animation: meter-pop .16s ease-out, meter-alarm .28s .16s steps(1) infinite alternate;
+  border-color: #ff3a4a;
+  box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ff2a2a66, 0 0 14px #ff1a1a77, 0 6px 16px #000b, inset 0 3px 8px #000d;
+  animation: meter-pop .16s ease-out, meter-alarm .2s .16s steps(1) infinite alternate;
 }
-.meter[data-energy=fall] .meter-track { border-color: #4a3c58; }
-.meter.good .meter-track { border-color: #8de8c4; }
+.meter[data-energy=fall] .meter-track { border-color: #5a5e6a; }
+.meter.good .meter-track { border-color: #ffc870; }
 .meter.bad .meter-track { border-color: #e0606e; animation: meter-shake .26s linear; }
 .meter.perfect .meter-track {
   border-color: #ffe7a8;
   box-shadow: 0 0 0 1.5px #08090dd9, 0 0 0 3px #ffd27aaa, 0 0 18px #ffb84a99, inset 0 0 10px #ffc83f55;
 }
+.meter[data-release=over] .meter-track { border-color: #ff6a3a; animation: meter-blast .38s linear; }
+.meter:is([data-release=weak], [data-release=late], [data-release=timeout]) .meter-track { border-color: #6a6e7a; animation: meter-sink .34s ease-out; }
 @keyframes meter-pop { 0% { transform: scale(1.1, 1.03); } 100% { transform: none; } }
-@keyframes meter-alarm { to { border-color: #ff6a6a; } }
+@keyframes meter-alarm { to { border-color: #ffa0a0; } }
 @keyframes meter-shake {
   20% { transform: translateX(-3px); } 45% { transform: translateX(3px); }
   70% { transform: translateX(-2px); } 100% { transform: none; }
 }
+@keyframes meter-blast {
+  0% { transform: scale(1.18, 1.05); } 15% { transform: translateX(-5px) rotate(-2deg); }
+  35% { transform: translateX(5px) rotate(2deg); } 55% { transform: translateX(-3px); }
+  75% { transform: translateX(2px); } 100% { transform: none; }
+}
+@keyframes meter-sink { 0% { transform: none; } 40% { transform: translateY(4px) scaleY(.97); } 100% { transform: none; } }
 
-/* 松手那一下的闪光：完美是金色横向光刃 + 扩散光环（比以前收一点，不晃眼） */
+/* 松手那一下的闪光：完美是金色横向光刃 + 光环；过力是一团爆火；力道不足 / 下落是一股灰烟 */
 .meter-flash {
   display: none; position: absolute; left: 50%; bottom: var(--impact-at); z-index: 6;
   width: 0; height: 0;
@@ -574,10 +645,21 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   border: 2.5px solid #ffecb0; box-shadow: 0 0 10px #ffc83f99, inset 0 0 8px #ffc83f88;
   animation: meter-ring .5s ease-out both;
 }
-.meter.good .meter-flash::before { background: radial-gradient(closest-side, #f2fffa, #a8f0e0aa 35%, transparent); width: clamp(80px, 22vw, 130px); height: 9px; }
-.meter.good .meter-flash::after { border-color: #a8f0e0; box-shadow: 0 0 8px #3fd8c888; width: 40px; height: 40px; }
+.meter.good .meter-flash::before { background: radial-gradient(closest-side, #fff6e8, #ffc070aa 35%, transparent); width: clamp(80px, 22vw, 130px); height: 9px; }
+.meter.good .meter-flash::after { border-color: #ffc870; box-shadow: 0 0 8px #ff9a3a88; width: 40px; height: 40px; }
 .meter.bad .meter-flash::before { background: radial-gradient(closest-side, #ffd0d4, #ff4d5e88 40%, transparent); width: 64px; height: 7px; }
 .meter.bad .meter-flash::after { display: none; }
+.meter[data-release=over] .meter-flash::before {
+  width: 96px; height: 96px;
+  background: radial-gradient(closest-side, #fff2d8, #ffb05acc 25%, #ff3a1a88 50%, #a0001a22 75%, transparent);
+  animation: meter-boom .45s ease-out both;
+}
+.meter[data-release=over] .meter-flash::after { display: block; border-color: #ff6a3a; box-shadow: 0 0 10px #ff2a1a99; width: 50px; height: 50px; }
+.meter:is([data-release=weak], [data-release=late], [data-release=timeout]) .meter-flash::before {
+  width: 58px; height: 58px;
+  background: radial-gradient(closest-side, #c8c8d055, #8a8a9633 50%, transparent);
+  animation: meter-puff .6s ease-out both;
+}
 @keyframes meter-blade {
   0% { transform: translate(-50%, -50%) scale(.1, 1.5); opacity: 1; }
   35% { transform: translate(-50%, -50%) scale(1, 1); opacity: .95; }
@@ -586,6 +668,15 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 @keyframes meter-ring {
   0% { transform: translate(-50%, -50%) scale(.2); opacity: 1; }
   100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+@keyframes meter-boom {
+  0% { transform: translate(-50%, -50%) scale(.2); opacity: 1; }
+  30% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+}
+@keyframes meter-puff {
+  0% { transform: translate(-50%, -50%) scale(.4); opacity: 1; }
+  100% { transform: translate(-50%, -90%) scale(1.6); opacity: 0; }
 }
 
 /* ---------- 进球特效层 ---------- */
@@ -678,7 +769,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-streak[data-level="3"] { background: linear-gradient(90deg, #7a2bff, #ff3dd2, #ffd23f); box-shadow: 0 0 26px #c27bff; }
 
 @media (prefers-reduced-motion: reduce) {
-  .meter-energy::after, .meter-energy::before, .meter-zone i, .meter-tip i::after, .meter-halo, .meter-track { animation: none !important; }
+  .meter-energy::after, .meter-energy::before, .meter-zone i, .meter-tip i, .meter-tip i::after, .meter-halo, .meter-track, .meter-buff { animation: none !important; }
   .fx-title, .fx-eyebrow, .fx-sub, .fx-plus[data-on] { animation-duration: .01s !important; }
 }
 
