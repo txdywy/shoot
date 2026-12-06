@@ -23,6 +23,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const errors = [];
 const ctx = await browser.newContext(devices['Pixel 7']);
 const page = await ctx.newPage();
+await page.addInitScript(() => { localStorage.setItem('shoot.difficulty', '"hard"'); localStorage.setItem('shoot.difficultyDefault', '"easy"'); });
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(base);
 await page.waitForSelector('#home.show', { timeout: 30000 });
@@ -50,7 +51,8 @@ for (const name of ['1-low', '2-surge', '3-sweet', '4-over']) {
   }
   await page.evaluate((name) => {
     const g = window.__shoot.app.game;
-    const p = { '1-low': g.sweetLo * 0.35, '2-surge': g.sweetLo * 0.85, '3-sweet': g.motion.plan.sweetPower, '4-over': Math.min(0.99, g.sweetHi + 0.1) }[name];
+    window.__z = [g.sweetLo, g.sweetHi];
+    const p = { '1-low': g.sweetLo * 0.35, '2-surge': g.sweetLo * 0.85, '3-sweet': g.motion.plan.sweetPower, '4-over': Math.min(0.995, g.sweetHi + 0.06) }[name];
     g.swipe.active = true; g.swipe.power = p; g.swipe.lastLift = performance.now() / 1000 + 10;
   }, name);
   for (let i = 0; i < 3; i += 1) await page.evaluate(() => new Promise(requestAnimationFrame));
@@ -59,6 +61,7 @@ for (const name of ['1-low', '2-surge', '3-sweet', '4-over']) {
   if (name === '3-sweet') await page.screenshot({ path: path.join(out, `full-sweet.jpg`), type: 'jpeg', quality: 60, scale: 'css' });
   await page.evaluate(() => { for (const a of document.getAnimations()) a.play(); });
 }
+console.log('zone', JSON.stringify(await page.evaluate(() => window.__z)));
 console.log('errors', JSON.stringify(errors));
 await browser.close();
 server.close();

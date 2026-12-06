@@ -461,7 +461,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
     linear-gradient(90deg, #ffffff00, #ffffff8c 38%, #ffffffb0 46%, #ffffff00 70%, #0000004d),
     linear-gradient(0deg, var(--e0), var(--e1));
 }
-.meter[data-energy=surge] .meter-energy { --e0: #1f5cff; --e1: #3fc4ff; }
+.meter[data-energy=surge] .meter-energy { --e0: #0a7fd0; --e1: #5ff0ff; }
 .meter[data-ready] .meter-energy { --e0: #0fbf45; --e1: #b6ff2e; }
 .meter[data-energy=over] .meter-energy { --e0: #d4141f; --e1: #ff6a2a; }
 .meter-energy::after {
