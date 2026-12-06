@@ -50,6 +50,28 @@ const ensureHold = async () => {
   await down();
   await page.waitForTimeout(100);
 };
+// 定格：暂停游戏，手动推进粒子 t 秒（蓄力时按当前元素持续喷），CSS 动画停在 ms
+const sim = (opts) => page.evaluate(({ steps, charge, ms }) => {
+  const { app, fx } = window.__shoot;
+  const g = app.game;
+  g.paused = true;
+  const meter = document.getElementById('meter');
+  const r = meter.querySelector('.meter-track').getBoundingClientRect();
+  const dt = 1 / 30;
+  for (let i = 0; i < steps; i += 1) {
+    if (charge) {
+      const power = +meter.style.getPropertyValue('--charge');
+      fx.charge(r.left + r.width / 2, r.bottom - r.height * power, power, meter.dataset.energy, dt, { bottom: r.bottom, half: r.width / 2 });
+    }
+    fx.update(dt);
+  }
+  fx.render();
+  for (const a of document.getAnimations()) { a.pause(); a.currentTime = ms; }
+}, opts);
+const thaw = () => page.evaluate(() => {
+  for (const a of document.getAnimations()) a.play();
+  window.__shoot.app.game.paused = false;
+});
 const states = { '1-ice': [0.2, 0], '2-thunder': [0.5, 0], '3-fire': [0.86, 0], '4-sweet': ['sweet', 0], '5-over': ['over', 0], '6-fall': [0.7, 1] };
 for (const [name, [k, falling]] of Object.entries(states)) {
   await ensureHold();
@@ -61,27 +83,37 @@ for (const [name, [k, falling]] of Object.entries(states)) {
       g.swipe.active = true; g.swipe.power = p; g.swipe.lastLift = performance.now() / 1000 + (falling ? -0.24 : 10);
     }, 16);
   }, { k, falling });
-  await frames(14);
+  await frames(4);
+  await page.evaluate(() => window.__shoot.fx.clear());
+  await sim({ steps: 30, charge: true, ms: 400 });
   await page.screenshot({ path: path.join(out, `m${name}.jpg`), type: 'jpeg', quality: 72, scale: 'css', clip });
   if (name === '4-sweet') await page.screenshot({ path: path.join(out, `full-sweet.jpg`), type: 'jpeg', quality: 60, scale: 'css' });
-  if (name === '5-over') await page.screenshot({ path: path.join(out, `full-over.jpg`), type: 'jpeg', quality: 60, scale: 'css' });
+  if (name === '3-fire') await page.screenshot({ path: path.join(out, `full-fire.jpg`), type: 'jpeg', quality: 60, scale: 'css' });
   await page.evaluate(() => clearInterval(window.__hold));
+  await thaw();
 }
+await page.evaluate(() => {
+  const st = window.setTimeout.bind(window);
+  window.setTimeout = (f, ms, ...a) => st(f, ms >= 400 && ms <= 900 ? 60000 : ms, ...a);
+});
 for (const name of ['7-rel-perfect', '8-rel-over', '9-rel-weak']) {
   await ensureHold();
   const info = await page.evaluate((name) => {
     const g = window.__shoot.app.game;
+    window.__shoot.fx.clear();
     g.aimX = g.aimX0 = 0; g.aimY = g.aimY0 = 0;
     const p = name === '7-rel-perfect' ? g.motion.plan.sweetPower : name === '8-rel-over' ? Math.min(0.995, g.sweetHi + 0.08) : g.sweetLo * 0.55;
     g.swipe.active = true; g.swipe.power = p; g.swipe.lastLift = performance.now() / 1000;
     document.getElementById('touch').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, button: 0, clientX: 200, clientY: 600 }));
+    g.paused = true;
     return document.getElementById('meter').dataset.release;
   }, name);
   console.log('release', name, info);
-  await frames(4);
+  await sim({ steps: 3, charge: false, ms: 100 });
   await page.screenshot({ path: path.join(out, `m${name}.jpg`), type: 'jpeg', quality: 72, scale: 'css', clip });
-  await frames(10);
+  await sim({ steps: 9, charge: false, ms: 380 });
   await page.screenshot({ path: path.join(out, `m${name}-b.jpg`), type: 'jpeg', quality: 72, scale: 'css', clip });
+  await thaw();
 }
 console.log('zone', JSON.stringify(await page.evaluate(() => window.__z)));
 console.log('errors', JSON.stringify(errors));
