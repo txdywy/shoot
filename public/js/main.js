@@ -1100,8 +1100,9 @@ function jumpNextBall(g) {
   if (j.done) {
     g.readyAt = Infinity;
   } else if (j.mode === 'world') {
-    // 等这一球有结果：进了去下一站，没进原地再投
-    g.readyAt = Infinity;
+    // 等这一球有结果：进了去下一站，没进原地再投。
+    // 蓄力超时这一球当场就判了没进（resolveJump 已经排好下一次出手），不能再锁住
+    if (g.flying.some((f) => !f.decided)) g.readyAt = Infinity;
   } else if (j.mode === 'clock') {
     setJumpSpot(g, nextClockSpot(j.spotId).id);
   } else {
