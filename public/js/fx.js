@@ -53,6 +53,9 @@ const K_BOLT = 11;   // 电弧：一条折线，闪一下就灭
 const K_SMOKE = 12;  // 烟：普通混合的灰团，慢慢变大变淡
 const K_SHARD = 13;  // 冰晶：旋转的小菱形
 const K_FLAME = 14;  // 火苗：上尖下圆的泪滴，往上窜、变小
+const K_SNOW = 15;   // 雪花：六角，慢慢飘、转
+const K_FOG = 16;    // 光雾：很大很淡的一团光，慢慢胀开
+const K_METEOR = 17; // 流星：拖着长尾冲向蓄力槽，落点炸一下
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[(Math.random() * list.length) | 0];
@@ -237,6 +240,28 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   }
   const smokeDark = puff('92,86,94', 0.85);
   const smokeLight = puff('190,190,200', 0.75);
+  // 雪花：六根带小枝的臂，白芯冰蓝边
+  const snowSprite = sprite(32, 32, (c) => {
+    c.translate(16, 16);
+    c.lineCap = 'round';
+    const halo = c.createRadialGradient(0, 0, 0, 0, 0, 16);
+    halo.addColorStop(0, 'rgba(200,245,255,0.55)');
+    halo.addColorStop(1, 'rgba(120,210,255,0)');
+    c.fillStyle = halo;
+    c.fillRect(-16, -16, 32, 32);
+    c.strokeStyle = 'rgba(255,255,255,0.95)';
+    c.lineWidth = 1.8;
+    for (let i = 0; i < 6; i += 1) {
+      c.save();
+      c.rotate((i * Math.PI) / 3);
+      c.beginPath();
+      c.moveTo(0, 0); c.lineTo(0, -13);
+      c.moveTo(0, -7); c.lineTo(-4, -10);
+      c.moveTo(0, -7); c.lineTo(4, -10);
+      c.stroke();
+      c.restore();
+    }
+  });
   // 火苗：上尖下圆，底部白热，往外是火色
   const flameCache = new Map();
   function flame(color) {
@@ -546,6 +571,73 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     }
   }
 
+  function fog(x, y, { color = 'ice', size = [50, 90], life = [0.8, 1.3], a = 0.22, vx = [-12, 12], vy = [-30, -8] } = {}) {
+    const p = spawn(K_FOG);
+    if (!p) return;
+    p.x = x; p.y = y; p.vx = rand(vx[0], vx[1]); p.vy = rand(vy[0], vy[1]); p.drag = 0.6;
+    p.life = rand(life[0], life[1]); p.size = size[0] * rand(0.8, 1.2); p.size1 = size[1] * rand(0.9, 1.2);
+    p.a = a; p.img = glow(tint(color));
+  }
+
+  function meteor(x0, y0, x1, y1, { t = 0.42, color = 'gold', delay = 0 } = {}) {
+    const p = spawn(K_METEOR);
+    if (!p) return;
+    p.x = x0; p.y = y0; p.vx = (x1 - x0) / t; p.vy = (y1 - y0) / t; p.g = 0; p.drag = 0;
+    p.life = t; p.delay = delay; p.color = tint(color); p.img = streak(tint(color)); p.burst = glow(tint(color));
+  }
+
+  function shatter(x, y, n = 16) {
+    const count = Math.round(n * many);
+    for (let i = 0; i < count; i += 1) {
+      const p = spawn(K_SHARD);
+      if (!p) return;
+      const a = Math.random() * TAU;
+      const v = rand(140, 380);
+      p.x = x; p.y = y; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v; p.g = 420; p.drag = 1.6;
+      p.life = rand(0.45, 0.8); p.size = rand(10, 18); p.size1 = 3; p.rot = a + Math.PI / 2; p.vr = rand(-6, 6); p.img = shardSprite;
+    }
+  }
+
+  // 小爆炸：一圈光环 + 火星 + 星芒，可带烟
+  function pop(x, y, { colors = ['orange', 'amber', 'white'], r = 30, n = 10, smokeN = 0, size = 70 } = {}) {
+    ring(x, y, { color: colors[0], r0: 3, r1: r, life: 0.28, width: 4 });
+    star(x, y, { color: colors[0], size, life: 0.22, grow: 1, spin: 3 });
+    burst(x, y, { n, colors, speed: [120, 360], life: [0.18, 0.4], g: 500, size: [1.4, 2.6] });
+    if (smokeN) smoke(x, y, { n: smokeN, dark: true, speed: [20, 80], spread: TAU, size: [10, 36], life: [0.5, 0.9], alpha: 0.7 });
+  }
+
+  // 换段的过场：冰碎雷起、点火、金光流星雨、过热爆开、熄火
+  function transition(from, to, x, y, half) {
+    if (from === 'ignite' && to === 'gather') {
+      shatter(x, y, 16);
+      ring(x, y, { color: 'ice', r0: 4, r1: 56, life: 0.32, width: 4 });
+      for (let i = 0; i < 3; i += 1) {
+        const a = -Math.PI / 2 + (i - 1) * 0.9;
+        bolt(x, y, x + Math.cos(a) * 60, y + Math.sin(a) * 60, { color: '#b48cff', width: 3.2, life: 0.14 });
+      }
+    } else if (from === 'gather' && to === 'surge') {
+      star(x, y, { color: 'orange', size: 150, life: 0.3, grow: 1.1, spin: 2 });
+      ring(x, y, { color: 'orange', r0: 4, r1: 62, life: 0.34, width: 5 });
+      flames(x, y, { n: 16, colors: ['orange', 'ember', 'amber'], speed: [120, 300], spread: TAU, size: [12, 22], life: [0.25, 0.45], g: -180 });
+      burst(x, y, { n: 14, colors: ['amber', 'orange', 'white'], speed: [200, 480], life: [0.2, 0.45], g: 500, size: [1.6, 3] });
+    } else if (from === 'surge' && to === 'sweet') {
+      star(x, y, { color: 'gold', size: 230, life: 0.36, grow: 1.15, spin: 2 });
+      ring(x, y, { color: 'gold', r0: 6, r1: 92, life: 0.4, width: 6 });
+      ring(x, y, { color: 'white', r0: 3, r1: 58, life: 0.3, width: 3, delay: 0.04 });
+      burst(x, y, { n: 26, colors: ['gold', 'white', 'amber'], speed: [220, 620], life: [0.3, 0.6], g: 380, size: [1.8, 3.4] });
+      fog(x, y, { color: 'gold', size: [70, 150], life: [0.6, 0.9], a: 0.35 });
+      for (let i = 0; i < 5; i += 1) {
+        const side = i % 4 === 3 ? 1 : -1;
+        meteor(x + side * rand(110, 220), y - rand(150, 280), x + rand(-half, half), y + rand(-6, 20), { t: rand(0.3, 0.42), color: pick(['gold', 'amber', 'white']), delay: i * 0.05 });
+      }
+    } else if (to === 'over' && (from === 'sweet' || from === 'surge')) {
+      pop(x, y, { colors: ['red', 'orange', 'amber'], r: 70, n: 22, smokeN: 4, size: 160 });
+    } else if (to === 'fall' && (from === 'surge' || from === 'sweet' || from === 'over')) {
+      smoke(x, y, { n: 6, dark: true, speed: [20, 90], spread: 2.4, size: [12, 50], life: [0.7, 1.1], alpha: 0.8 });
+      burst(x, y, { n: 6, colors: ['ember', 'orange'], speed: [40, 140], life: [0.3, 0.55], g: 360, kind: 'glow', size: [0.8, 1.2] });
+    }
+  }
+
   function after(t, fn) {
     later.push({ at: clock + t, fn });
     dirty = true;
@@ -554,18 +646,85 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   // ---------- 组合招式 ----------
   // 蓄力时蓄力槽顶端的元素轨迹：冰晶 → 电弧 → 火苗 → 金焰（绿区）；过力爆火冒黑烟，回落熄火冒灰烟。
   // base 带着槽底的位置和半宽，绿区里金焰会沿着整根槽两边往上窜。
-  const acc = { a: 0, b: 0, c: 0, d: 0 };
+  const acc = { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0 };
+  let lastState = null;
   function tick(key, rate, dt) {
     acc[key] += rate * dt * (lite ? 0.6 : 1);
     const n = acc[key] | 0;
     acc[key] -= n;
     return n;
   }
+  // 每段在主轨迹之外的光影：雪花、冰川、冷雾 / 雷霆、紫雾 / 热雾、小爆 / 流星、金雾 / 连环爆 / 灰雾
+  function extras(x, y, state, dt, half, bottom) {
+    let n;
+    if (state === 'ignite') {
+      n = tick('e', 9, dt);
+      for (let i = 0; i < n; i += 1) {
+        const p = spawn(K_SNOW);
+        if (!p) return;
+        p.x = x + rand(-half * 3.2, half * 3.2); p.y = y + rand(-70, 20);
+        p.vx = rand(-12, 12); p.vy = rand(18, 50); p.g = 0; p.drag = 0.3;
+        p.life = rand(1, 1.6); p.size = rand(8, 15); p.size1 = p.size * 0.6;
+        p.rot = Math.random() * TAU; p.vr = rand(-1.5, 1.5); p.wob = rand(0, TAU); p.img = snowSprite;
+      }
+      // 冰川：冰刺沿槽两边长出来、朝外
+      n = tick('f', 12, dt);
+      for (let i = 0; i < n; i += 1) {
+        const p = spawn(K_SHARD);
+        if (!p) return;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        p.x = x + side * (half + rand(0, 3)); p.y = rand(y, bottom);
+        p.vx = side * rand(10, 30); p.vy = 0; p.g = 0; p.drag = 4;
+        p.life = rand(0.6, 0.9); p.size = rand(10, 18); p.size1 = 4;
+        p.rot = side * Math.PI / 2 + rand(-0.3, 0.3); p.vr = 0; p.img = shardSprite;
+      }
+      n = tick('g', 2.5, dt);
+      for (let i = 0; i < n; i += 1) fog(x + rand(-10, 10), y + rand(-10, 20), { color: 'ice', a: 0.2 });
+    } else if (state === 'gather') {
+      // 雷霆：一道长雷从上方劈到槽顶，顶端闪一下
+      n = tick('e', 1.8, dt);
+      for (let i = 0; i < n; i += 1) {
+        const sx = x + rand(-40, 40);
+        const sy = y - rand(130, 210);
+        bolt(sx, sy, x, y, { color: '#c8b8ff', width: 4.2, jag: 0.22, life: 0.17 });
+        bolt(sx + rand(-6, 6), sy, x, y, { color: '#8fd8ff', width: 2, jag: 0.3, life: 0.12 });
+        const p = spawn(K_GLOW);
+        if (p) { p.x = x; p.y = y; p.life = 0.18; p.img = glow(FX_COLORS.purple); p.size = 80; p.size1 = 30; }
+        ring(x, y, { color: '#b48cff', r0: 4, r1: 44, life: 0.24, width: 3 });
+      }
+      n = tick('g', 2.5, dt);
+      for (let i = 0; i < n; i += 1) fog(x + rand(-10, 10), y + rand(-10, 10), { color: 'purple', a: 0.2 });
+    } else if (state === 'surge') {
+      n = tick('e', 2.2, dt);
+      for (let i = 0; i < n; i += 1) pop(x + rand(-half, half), y + rand(-14, 8), { r: 26, n: 8, size: 56 });
+      n = tick('g', 3, dt);
+      for (let i = 0; i < n; i += 1) fog(x + rand(-8, 8), y - rand(0, 20), { color: 'orange', a: 0.22, vy: [-60, -20] });
+    } else if (state === 'sweet') {
+      n = tick('e', 2.4, dt);
+      for (let i = 0; i < n; i += 1) {
+        const side = Math.random() < 0.8 ? -1 : 1;
+        meteor(x + side * rand(120, 230), y - rand(160, 270), x + rand(-half, half), y + rand(-8, 16), { t: rand(0.32, 0.46), color: pick(['gold', 'amber', 'white']) });
+      }
+      n = tick('g', 3.2, dt);
+      for (let i = 0; i < n; i += 1) fog(x + rand(-10, 10), rand(y - 20, (y + bottom) / 2), { color: 'gold', size: [60, 120], a: 0.26 });
+    } else if (state === 'over') {
+      n = tick('e', 3.2, dt);
+      for (let i = 0; i < n; i += 1) pop(x + rand(-22, 22), y + rand(-26, 12), { colors: ['red', 'orange', 'amber'], r: 36, n: 12, smokeN: 2, size: 80 });
+      n = tick('g', 2.5, dt);
+      for (let i = 0; i < n; i += 1) fog(x, y, { color: 'red', a: 0.24 });
+    }
+  }
+
   function charge(x, y, power, state, dt, base) {
     if (!MAX) return;
     const half = base?.half ?? 13;
     const bottom = base?.bottom ?? y + 120;
+    if (state !== lastState) {
+      if (lastState) transition(lastState, state, x, y, half);
+      lastState = state;
+    }
     let n;
+    extras(x, y, state, dt, half, bottom);
     if (state === 'ignite') {
       // 冰：冰晶从顶端飘出来，冷气往下沉
       n = tick('a', 24 + power * 30, dt);
@@ -596,7 +755,15 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         } else {
           const a = -Math.PI / 2 + side * rand(0.5, 1.5);
           const L = rand(28, 62);
-          bolt(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, { color: pick(['#b48cff', '#8a7bff', '#7fd8ff']), width: rand(2.6, 3.8), life: rand(0.08, 0.15) });
+          const ex = x + Math.cos(a) * L;
+          const ey = y + Math.sin(a) * L;
+          bolt(x, y, ex, ey, { color: pick(['#b48cff', '#8a7bff', '#7fd8ff']), width: rand(2.6, 3.8), life: rand(0.08, 0.15) });
+          if (Math.random() < 0.4) {
+            const mx = (x + ex) / 2;
+            const my = (y + ey) / 2;
+            const b = a + side * rand(0.5, 1);
+            bolt(mx, my, mx + Math.cos(b) * L * 0.5, my + Math.sin(b) * L * 0.5, { color: '#b48cff', width: 1.8, life: 0.1 });
+          }
         }
       }
       n = tick('b', 18, dt);
@@ -673,6 +840,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   // 松手瞬间：蓄力槽上炸开。完美金焰冲天；好球一圈火；过力一团爆火 + 黑烟；力道不足 / 下落冒一股灰烟
   function release(x, y, grade) {
     if (!MAX) return;
+    lastState = null;
     if (grade === 'perfect') {
       star(x, y, { color: 'gold', size: 210, life: 0.4, grow: 1.1, spin: 2 });
       ring(x, y, { color: 'gold', r0: 8, r1: 105, life: 0.42, width: 6 });
@@ -815,6 +983,13 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       }
       if (p.t >= p.life) {
         if (p.kind === K_SHELL && p.burst) shellBurst(p.x, p.y, p.burst);
+        if (p.kind === K_METEOR) {
+          p.on = false;
+          alive -= 1;
+          burst(p.x, p.y, { n: 8, colors: ['gold', 'white', 'amber'], speed: [80, 260], life: [0.2, 0.4], g: 300, size: [1.4, 2.4] });
+          star(p.x, p.y, { color: p.color, size: 70, life: 0.22, grow: 1, spin: 3 });
+          continue;
+        }
         p.on = false;
         alive -= 1;
         continue;
@@ -829,6 +1004,14 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       if (p.kind === K_CONFETTI) p.x += Math.sin(p.t * 3 + p.wob) * 30 * dt;
       else if (p.kind === K_EMBER) p.x += Math.sin(p.t * 9 + p.wob) * 60 * dt;
       else if (p.kind === K_FLAME) p.x += Math.sin(p.t * 14 + p.wob) * 40 * dt;
+      else if (p.kind === K_SNOW) p.x += Math.sin(p.t * 2.4 + p.wob) * 22 * dt;
+      else if (p.kind === K_METEOR && (!lite || Math.random() < 0.5)) {
+        const s = spawn(K_GLOW);
+        if (s) {
+          s.x = p.x; s.y = p.y; s.vx = rand(-15, 15); s.vy = rand(-15, 15); s.g = 0; s.drag = 2;
+          s.life = rand(0.18, 0.32); s.img = p.burst; s.size = rand(8, 14); s.size1 = 1;
+        }
+      }
       else if (p.kind === K_SHELL && !lite && Math.random() < 0.9) {
         const s = spawn(K_GLOW);
         if (s) {
@@ -897,6 +1080,31 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         ctx.globalAlpha = fl;
         ctx.lineWidth = p.w * 0.55;
         ctx.stroke();
+      } else if (p.kind === K_SNOW) {
+        const s = (p.size + (p.size1 - p.size) * u) * dpr;
+        const c = Math.cos(p.rot) * s;
+        const si = Math.sin(p.rot) * s;
+        ctx.globalAlpha = u < 0.15 ? u / 0.15 : u < 0.7 ? 1 : (1 - u) / 0.3;
+        ctx.setTransform(c, si, -si, c, p.x * dpr, p.y * dpr);
+        ctx.drawImage(p.img, -0.5, -0.5, 1, 1);
+      } else if (p.kind === K_FOG) {
+        const s = (p.size + (p.size1 - p.size) * u) * dpr;
+        ctx.globalAlpha = p.a * (u < 0.25 ? u / 0.25 : (1 - u) / 0.75);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(p.img, p.x * dpr - s / 2, p.y * dpr - s / 2, s, s);
+      } else if (p.kind === K_METEOR) {
+        // 流星：沿速度方向拉长的光痕 + 亮头
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        const len = 90 * dpr;
+        const w = 6 * dpr;
+        const ca = p.vx / sp;
+        const sa = p.vy / sp;
+        ctx.globalAlpha = 1;
+        ctx.setTransform(ca * len, sa * len, -sa * w, ca * w, p.x * dpr, p.y * dpr);
+        ctx.drawImage(p.img, -1, -0.5, 1, 1);
+        const h = 22 * dpr;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(p.burst, p.x * dpr - h / 2, p.y * dpr - h / 2, h, h);
       } else if (p.kind === K_SHARD) {
         const s = (p.size + (p.size1 - p.size) * u) * dpr;
         const c = Math.cos(p.rot) * s;
@@ -983,7 +1191,8 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     for (let i = 0; i < MAX; i += 1) pool[i].on = false;
     alive = 0;
     later.length = 0;
-    acc.a = 0; acc.b = 0; acc.c = 0; acc.d = 0;
+    for (const k in acc) acc[k] = 0;
+    lastState = null;
     dirty = true;
   }
 
