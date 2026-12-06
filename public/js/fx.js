@@ -452,9 +452,10 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   let chargeAcc = 0;
   function charge(x, y, power, state, dt) {
     if (!MAX) return;
-    const rate = state === 'sweet' ? 70 : state === 'over' || state === 'fall' ? 46 : 10 + power * 34;
+    // 火星：越蓄越密、越热；进绿区是金白色，过力是暗红，回落几乎不冒
+    const rate = state === 'sweet' ? 38 : state === 'over' ? 22 : state === 'fall' ? 4 : 4 + power * 22;
     chargeAcc += rate * dt * (!lite ? 1 : 0.5);
-    const colors = state === 'sweet' ? ['lime', 'gold', 'white'] : state === 'over' || state === 'fall' ? ['orange', 'red', 'amber'] : power > 0.6 ? ['cyan', 'ice', 'white'] : ['blue', 'cyan', 'purple'];
+    const colors = state === 'sweet' ? ['gold', 'amber', 'white'] : state === 'over' ? ['red', 'red', 'orange'] : state === 'fall' ? ['purple'] : power > 0.55 ? ['orange', 'amber', 'gold'] : ['red', 'orange'];
     while (chargeAcc >= 1) {
       chargeAcc -= 1;
       const p = spawn(K_GLOW);
@@ -462,7 +463,7 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
       p.x = x + rand(-9, 9); p.y = y + rand(-3, 3);
       p.vx = rand(-38, 38); p.vy = -rand(60, state === 'sweet' ? 230 : 160);
       p.g = -40; p.drag = 1.2; p.life = rand(0.3, 0.6);
-      p.img = glow(tint(pick(colors))); p.size = rand(8, state === 'sweet' ? 22 : 16); p.size1 = 1;
+      p.img = glow(tint(pick(colors))); p.size = rand(6, state === 'sweet' ? 15 : 11); p.size1 = 0.6;
     }
   }
 
@@ -470,8 +471,8 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   function release(x, y, grade) {
     if (!MAX) return;
     if (grade === 'perfect') {
-      star(x, y, { color: 'gold', size: 300, life: 0.42, grow: 1.1, spin: 2 });
-      ring(x, y, { color: 'gold', r0: 8, r1: 120, life: 0.42, width: 7 });
+      star(x, y, { color: 'gold', size: 210, life: 0.4, grow: 1.1, spin: 2 });
+      ring(x, y, { color: 'gold', r0: 8, r1: 105, life: 0.42, width: 6 });
       ring(x, y, { color: 'white', r0: 4, r1: 70, life: 0.3, width: 4, delay: 0.05 });
       burst(x, y, { n: 46, colors: ['gold', 'white', 'amber'], speed: [260, 720], life: [0.35, 0.7], g: 380, size: [2.2, 4] });
       burst(x, y, { n: 16, colors: ['gold', 'white'], speed: [40, 200], life: [0.5, 0.9], g: 120, kind: 'glow', size: [1.6, 3] });
