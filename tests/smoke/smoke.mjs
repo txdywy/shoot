@@ -203,6 +203,12 @@ async function checkMeter(page, mobile) {
 async function checkScoreFx(page, mobile) {
   const banner = page.locator('#fxBanner');
   await page.evaluate(() => { for (const f of window.__shoot.app.game.flying) f.decided = true; });
+  // 炸裂特效默认关：先从暂停菜单打开，测完整特效
+  await page.locator('#pauseBtn').click();
+  assert.equal(await page.locator('#pauseFxBtn').getAttribute('aria-pressed'), 'false', 'big make effects default off');
+  await page.locator('#pauseFxBtn').click();
+  assert.equal(await page.locator('#pauseFxBtn').getAttribute('aria-pressed'), 'true');
+  await page.locator('#pause [data-action="resume"]').click();
   const simulate = async (kind, perfectRelease = false, streak = 0) => {
     await banner.waitFor({state:'hidden'});
     return page.evaluate(async ({kind,perfectRelease,streak}) => {
@@ -278,10 +284,6 @@ async function checkScoreFx(page, mobile) {
   assert.deepEqual([plain.made, plain.hidden, plain.flash, plain.hoop], [true, true, null, 0]);
   if (plain.tier !== 'min') assert.ok(plain.particles > 0 && plain.particles < perfect.particles, `plain particles ${plain.particles}`);
   assert.match(await page.locator('#popups .pop.made').textContent(), /完美空心/);
-  await page.locator('#pauseBtn').click();
-  await page.locator('#pauseFxBtn').click();
-  assert.equal(await page.locator('#pauseFxBtn').getAttribute('aria-pressed'), 'true');
-  await page.locator('#pause [data-action="resume"]').click();
 }
 
 async function targetMs(page) {

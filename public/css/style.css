@@ -435,17 +435,18 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   mask-image: linear-gradient(90deg, #000 0 28%, transparent 28% 72%, #000 72%);
 }
 .meter-zone {
-  position: absolute; left: 0; right: 0;
-  background: linear-gradient(90deg, #3dffa83d, #9dffcf66 50%, #3dffa83d);
-  border-block: 1.5px solid #a8ffd6;
-  box-shadow: inset 0 0 8px #48ffb080;
+  position: absolute; left: 0; right: 0; z-index: 1;
+  background: repeating-linear-gradient(-45deg, #39ff7a40 0 4px, #39ff7a1a 4px 8px);
+  border-block: 2.5px solid #5dff8f;
+  box-shadow: 0 0 10px #2dff6a, inset 0 0 6px #2dff6a99;
 }
 .meter-zone i {
   position: absolute; inset: -40% -10%;
   background: radial-gradient(closest-side, #b6ffd9aa, transparent);
   animation: meter-breathe 1.1s ease-in-out infinite alternate;
 }
-.meter[data-ready] .meter-zone { border-color: #fffbd0; background: linear-gradient(90deg, #a6ff6e66, #fff7b0aa 50%, #a6ff6e66); }
+.meter[data-ready] .meter-zone { border-color: #fff; background: #ffffff2e; box-shadow: 0 0 14px #b6ff2e, inset 0 0 8px #fff8; }
+.meter[data-energy=over] .meter-zone { border-color: #5dff8f99; box-shadow: none; }
 .meter[data-ready] .meter-zone i { animation-duration: .3s; }
 .meter-fill {
   position: absolute; inset: 0; overflow: hidden;
@@ -454,10 +455,15 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter-energy {
   position: absolute; inset: 0; overflow: hidden;
   transform: translateY(calc(-100% + 100% * var(--charge)));
+  /* 每个状态一种颜色：没到绿区是蓝色，到绿区整根变亮绿，过力变红，回落变暗紫 */
+  --e0: #2337c9; --e1: #3f7bff;
   background:
     linear-gradient(90deg, #ffffff00, #ffffff8c 38%, #ffffffb0 46%, #ffffff00 70%, #0000004d),
-    linear-gradient(0deg, #3a2bff 0%, #2f7dff 22%, #23d4ff 46%, #6effd0 64%, #e6ff74 80%, #ffb23a 92%, #ff4a3a 100%);
+    linear-gradient(0deg, var(--e0), var(--e1));
 }
+.meter[data-energy=surge] .meter-energy { --e0: #1f5cff; --e1: #3fc4ff; }
+.meter[data-ready] .meter-energy { --e0: #0fbf45; --e1: #b6ff2e; }
+.meter[data-energy=over] .meter-energy { --e0: #d4141f; --e1: #ff6a2a; }
 .meter-energy::after {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 200%;
   background: repeating-linear-gradient(-55deg, #ffffff38 0 5px, transparent 5px 14px);
@@ -469,15 +475,15 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .meter[data-phase=fall] .meter-energy {
   background:
     linear-gradient(90deg, #ffffff00, #ffffff70 44%, #ffffff00 72%),
-    linear-gradient(0deg, #6b1d8f, #e0336a 55%, #ff9b4a);
+    linear-gradient(0deg, #3d1263, #8a1f6e);
 }
 .meter-perfect {
-  position: absolute; left: -2px; right: -2px; z-index: 1; min-height: 2px;
-  background: linear-gradient(90deg, transparent, #fffbe0 20%, #fff 50%, #fffbe0 80%, transparent);
-  box-shadow: 0 0 6px #ffe68a, 0 0 12px #ffd23f99;
+  position: absolute; left: -2px; right: -2px; z-index: 2; min-height: 2px;
+  background: linear-gradient(90deg, transparent, #ffd23f 15%, #fff6c8 50%, #ffd23f 85%, transparent);
+  box-shadow: 0 0 6px #ffd23f, 0 0 12px #ff9f1a99;
 }
 .meter-mark {
-  position: absolute; left: -4px; right: -4px; z-index: 2; display: none; height: 3px;
+  position: absolute; left: -4px; right: -4px; z-index: 3; display: none; height: 3px;
   border-radius: 2px; background: #fff; box-shadow: 0 0 8px #fff;
 }
 .meter.perfect .meter-mark { background: #fff4a6; box-shadow: 0 0 10px #ffd23f, 0 0 20px #ff9f1a; }
@@ -485,7 +491,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 /* 能量柱顶端的亮珠：在槽外层，不会被裁掉 */
 .meter-tip {
-  position: absolute; left: 0; right: 0; top: 0; height: 100%; z-index: 3;
+  position: absolute; left: 0; right: 0; top: 0; height: 100%; z-index: 4;
   transform: translateY(calc(-100% * var(--charge)));
 }
 .meter-tip i {
@@ -514,10 +520,19 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 @keyframes meter-twinkle { to { transform: translate(-50%, -50%) rotate(135deg); } }
 
-.meter[data-energy=gather] .meter-track { border-color: #a9b6ff; }
-.meter[data-energy=surge] .meter-track { border-color: #9ff0ff; box-shadow: 0 0 0 2px #06213a, 0 0 16px #56bfff8c, inset 0 0 10px #000c; }
-.meter[data-ready] .meter-track { border-color: #f4ffc9; box-shadow: 0 0 0 2px #79ffb5a0, 0 0 22px #9dff7ad0, inset 0 0 10px #000a; }
-.meter:is([data-energy=over], [data-energy=fall]) .meter-track { border-color: #ff9a8a; box-shadow: 0 0 0 2px #3a0a12, 0 0 16px #ff4a4a90, inset 0 0 10px #000c; }
+.meter[data-energy=gather] .meter-track { border-color: #8fa4ff; }
+.meter[data-energy=surge] .meter-track { border-color: #7fd8ff; box-shadow: 0 0 0 2px #06213a, 0 0 14px #3fa8ff8c, inset 0 0 10px #000c; }
+.meter[data-ready] .meter-track {
+  border: 2.5px solid #eaffc0; box-shadow: 0 0 0 3px #22e25acc, 0 0 26px #6bff3a, 0 0 46px #2dff6a88, inset 0 0 10px #000a;
+  animation: meter-pop .2s ease-out;
+}
+.meter[data-energy=over] .meter-track {
+  border: 2.5px solid #ffb0a0; box-shadow: 0 0 0 3px #e0141fcc, 0 0 24px #ff2a2a, inset 0 0 10px #000c;
+  animation: meter-pop .16s ease-out, meter-alarm .22s .16s steps(1) infinite alternate;
+}
+.meter[data-energy=fall] .meter-track { border-color: #b07ad0; box-shadow: 0 0 0 2px #1d0a2a, inset 0 0 10px #000c; }
+@keyframes meter-pop { 0% { transform: scale(1.18, 1.04); } 100% { transform: none; } }
+@keyframes meter-alarm { to { border-color: #ff3b3b; } }
 .meter.good .meter-track { border-color: #8dffc4; }
 .meter.bad .meter-track { border-color: #ff7d8e; animation: meter-shake .26s linear; }
 .meter.perfect .meter-track {
@@ -535,6 +550,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   width: 0; height: 0;
 }
 .meter.show[data-release] .meter-flash { display: block; }
+.meter-flash { z-index: 5; }
 .meter-flash::before, .meter-flash::after {
   content: ''; position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
 }
@@ -652,7 +668,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hud-streak[data-level="3"] { background: linear-gradient(90deg, #7a2bff, #ff3dd2, #ffd23f); box-shadow: 0 0 26px #c27bff; }
 
 @media (prefers-reduced-motion: reduce) {
-  .meter-energy::after, .meter-zone i, .meter-tip i::after, .meter-halo { animation: none !important; }
+  .meter-energy::after, .meter-zone i, .meter-tip i::after, .meter-halo, .meter-track { animation: none !important; }
   .fx-title, .fx-eyebrow, .fx-sub, .fx-plus[data-on] { animation-duration: .01s !important; }
 }
 
@@ -948,8 +964,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   font-size: 12px; font-weight: 750; white-space: nowrap; pointer-events: none;
 }
 .swipe-guide[hidden] { display: none; }
-.swipe-guide[data-state='good'] { color: #b3ffdf; border-color: #67e4b3a0; }
-.swipe-guide[data-state='fall'] { color: #ffbd9f; }
+.swipe-guide[data-state='good'] { color: #0b2a12; background: #8dff6a; border-color: #eaffc0; }
+.swipe-guide[data-state='over'] { color: #fff; background: #e0242c; border-color: #ffb0a0; }
+.swipe-guide[data-state='fall'] { color: #e6c8ff; }
 
 /* ---------- 全明星射手档案 ---------- */
 #home { overflow-y: auto; justify-content: flex-start; touch-action: pan-y; }

@@ -46,11 +46,16 @@ if (store.get('difficultyDefault', null) !== 'easy') {
   store.set('difficulty', 'easy');
   store.set('difficultyDefault', 'easy');
 }
+// 炸裂特效默认关（用户要求）。这次更新后每个人先回到关一次，之后再选什么就记住什么。
+if (store.get('bigFxDefault', null) !== 'off') {
+  store.set('bigFx', false);
+  store.set('bigFxDefault', 'off');
+}
 const settings = {
   difficulty: store.get('difficulty', 'easy'),
   music: store.get('music', true),
-  // 炸裂进球特效（大字标题、光芒、礼花、金币、彩蛋）；关掉后只留篮筐一圈小光和分数
-  bigFx: store.get('bigFx', true),
+  // 炸裂进球特效（大字标题、光芒、礼花、金币、彩蛋），默认关；关着时只留篮筐一圈小光和分数
+  bigFx: store.get('bigFx', false),
   hintSeen: store.get('hintSeenSwipe', false),
 };
 setMusic(settings.music);
@@ -1374,10 +1379,10 @@ function swipePoseTime(frame, plan) {
 
 function updateSwipeGuide(g, frame) {
   const good = frame.active && frame.power >= g.sweetLo && frame.power <= g.sweetHi;
-  const state = good ? 'good' : !frame.active ? 'aim' : frame.fall > 0 ? 'fall' : 'sweep';
+  const state = good ? 'good' : !frame.active ? 'aim' : frame.fall > 0 ? 'fall' : frame.power > g.sweetHi ? 'over' : 'sweep';
   if (swipeGuide.hidden || swipeGuide.dataset.state !== state) {
     swipeGuide.dataset.state = state;
-    swipeGuide.textContent = {aim:'↑ 上划投篮', sweep:'松手出球', fall:'力道回落', good:'绿区 · 松手'}[state];
+    swipeGuide.textContent = {aim:'↑ 上划投篮', sweep:'松手出球', fall:'力道回落', good:'绿区 · 松手', over:'力道过了'}[state];
   }
   if (swipeGuide.hidden) swipeGuide.hidden = false;
 }
