@@ -2017,6 +2017,8 @@ function updateAimArc(g, at, hold, swipe) {
   const moved = !last || g.aimX !== last.x || g.aimY !== last.y ||
     last.w !== viewportW || last.h !== viewportH;
   if (!moved && (hold === last.hold || at - g.arcAt < 1 / 30)) return;
+  // 拖动时也限到约 45 次/秒：120Hz 手机上每帧重算弧线和 SVG 太费，看起来没有差别。
+  if (moved && last && last.w === viewportW && last.h === viewportH && at - g.arcAt < 1 / 45) return;
   g.arcAt = at;
   g.arcPose = { x: g.aimX, y: g.aimY, hold, w: viewportW, h: viewportH };
   const { fall, judge } = releaseFrame(g, hold, swipe);
@@ -2616,7 +2618,9 @@ function stepGame(g, dt) {
   let stepBob = 0;
   if (g.camT < 1 && g.camTo) {
     // 与可接球时刻共用时钟，暂停或掉帧后不会额外等镜头。
+    // 结束按钮等把可接球时刻设成无穷时，镜头按帧走完，不停在半路。
     if (Number.isFinite(g.readyAt)) g.camT = Math.max(0, Math.min(1, 1 - (g.readyAt - at) / MOVE_SEC));
+    else g.camT = Math.min(1, g.camT + dt / MOVE_SEC);
     if (!g.camPos) g.camPos = new THREE.Vector3();
     cameraPath(g.camPos, g.camFrom, g.camTo, g.camT);
     if (fx.tier !== 'min') stepBob = -0.029 * Math.sin(g.camT * Math.PI * 4) ** 2 * Math.sin(g.camT * Math.PI);

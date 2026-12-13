@@ -64,3 +64,12 @@ jobs:
         run: BENCH_QUERY='?dpr=1' BENCH_OUT=after.jsonl node tests/perf/bench.mjs 8
       - name: 对比表
         run: node tests/perf/compare.mjs before.jsonl after.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      # TEMP: 对比 GPT 直推前（148e52e），合并前删掉
+      - uses: actions/checkout@v4
+        with:
+          ref: 148e52ec9e9072ec40c3af5c03919a23be43573f
+          path: pregpt
+      - name: GPT 改动前（148e52e）
+        run: |
+          BENCH_QUERY='?dpr=1' BENCH_ROOT=pregpt/public BENCH_OUT=pregpt.jsonl node tests/perf/bench.mjs 8
+          node tests/perf/compare.mjs pregpt.jsonl after.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
