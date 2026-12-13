@@ -101,6 +101,7 @@ async function checkMeter(page, mobile) {
       const waitFrame = () => new Promise(requestAnimationFrame);
       const result = [];
       let sparks = 0;
+      let layers = null;
       for (const [p, falling] of [[.12,false],[.55,false],[.86,false],[1,false],[2,false],[1,true]]) {
         g.swipe.active = true;
         g.swipe.power = p === 2 ? 1 : p === 1 ? g.motion.plan.sweetPower : g.sweetLo * p;
@@ -109,17 +110,26 @@ async function checkMeter(page, mobile) {
         await waitFrame();
         sparks = Math.max(sparks, fx.alive);
         result.push([meter.dataset.energy, meter.hasAttribute('data-ready')]);
+        if (p === 1 && !falling) {
+          const zone = meter.querySelector('.meter-zone').getBoundingClientRect();
+          layers = {
+            glow: getComputedStyle(meter.querySelector('.meter-energy'), '::before').opacity,
+            halo: getComputedStyle(meter.querySelector('.meter-halo')).opacity,
+            zone: zone.height > 2,
+          };
+        }
       }
       const tip = meter.querySelector('.meter-tip').getBoundingClientRect();
       const track = meter.querySelector('.meter-track').getBoundingClientRect();
       input('pointercancel');
       result.push([meter.dataset.energy ?? null,meter.classList.contains('show')]);
-      return {rungs:result, fullPowerInBand:g.sweetHi>=1, sparks, tier:fx.tier,
+      return {rungs:result, fullPowerInBand:g.sweetHi>=1, sparks, tier:fx.tier, layers,
         tipInside: tip.bottom >= track.top - 2 && tip.bottom <= track.bottom + 2};
     });
     assert.deepEqual(stages.rungs, [['ignite',false],['gather',false],['surge',false],
       ['sweet',true],['over',stages.fullPowerInBand],['fall',false],[null,false]]);
     assert.ok(stages.tipInside, 'the glowing tip rides on the energy bar');
+    assert.deepEqual(stages.layers, {glow: '1', halo: '1', zone: true}, 'sweet state brightens the bar, halo and green zone');
     if (stages.tier !== 'min') assert.ok(stages.sparks > 0, 'charging sheds sparks from the bar');
   }
   async function release(offTarget, late = false) {
