@@ -113,8 +113,9 @@ async function checkMeter(page, mobile) {
         if (p === 1 && !falling) {
           const zone = meter.querySelector('.meter-zone').getBoundingClientRect();
           layers = {
-            glow: getComputedStyle(meter.querySelector('.meter-energy'), '::before').opacity,
-            halo: getComputedStyle(meter.querySelector('.meter-halo')).opacity,
+            // 两层都在 0.7~1 之间呼吸
+            glow: Number(getComputedStyle(meter.querySelector('.meter-energy'), '::before').opacity) > .6,
+            halo: Number(getComputedStyle(meter.querySelector('.meter-halo')).opacity) > .6,
             zone: zone.height > 2,
           };
         }
@@ -129,7 +130,7 @@ async function checkMeter(page, mobile) {
     assert.deepEqual(stages.rungs, [['ignite',false],['gather',false],['surge',false],
       ['sweet',true],['over',stages.fullPowerInBand],['fall',false],[null,false]]);
     assert.ok(stages.tipInside, 'the glowing tip rides on the energy bar');
-    assert.deepEqual(stages.layers, {glow: '1', halo: '1', zone: true}, 'sweet state brightens the bar, halo and green zone');
+    assert.deepEqual(stages.layers, {glow: true, halo: true, zone: true}, 'sweet state brightens the bar, halo and green zone');
     if (stages.tier !== 'min') assert.ok(stages.sparks > 0, 'charging sheds sparks from the bar');
   }
   async function release(offTarget, late = false) {
