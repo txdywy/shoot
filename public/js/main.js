@@ -1640,6 +1640,7 @@ function currentContext(g) {
 }
 
 const meterArt = createMeter($('meterInk'));
+const meterZone = $('meterZone');
 function layoutMeter(g) {
   clearMeter();
   const s = shotShooter();
@@ -1653,6 +1654,8 @@ function layoutMeter(g) {
   g.sweetLo = lo / 100;
   g.sweetHi = hi / 100;
   meterArt.prepare(g.sweetLo, g.sweetHi, plan.sweetPower);
+  // 绿区叠层只在换球时摆一次位置，进绿区提亮、呼吸光都靠 CSS 合成
+  Object.assign(meterZone.style, { bottom: `${lo}%`, height: `${hi - lo}%` });
   setMeterFill(0);
   $('meterMark').style.display = 'none';
   meter.dataset.energy = 'ignite';
