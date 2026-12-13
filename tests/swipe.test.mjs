@@ -87,3 +87,42 @@ test('a deliberate downward correction cancels charge and a fresh upward movemen
   assert.equal(readSwipe(gesture, at + 0.25).active, true);
 });
 
+test('a vertical flick has the same aim and power at different input sampling rates', () => {
+  const results = [30, 60, 90, 120, 240].map(hz => {
+    const s = startSwipe(100, 600, 0, 800);
+    for (let k = 1; k <= hz / 5; k++) moveSwipe(s, 100, 600 - 800 * k / hz, k / hz);
+    assert.ok(s.active);
+    const before = s.aimY;
+    moveSwipe(s, 100, 440, .32);
+    assert.equal(s.aimY, before, 'pausing before releasing must not move the reticle');
+    return { y: s.aimY, power: s.power };
+  });
+  for (const r of results) {
+    assert.ok(Math.abs(r.y - results[0].y) < 1e-8);
+    assert.ok(Math.abs(r.power - results[0].power) < 1e-8);
+  }
+});
+
+test('small vertical tremors cannot build up into aim drift', () => {
+  const s = startSwipe(20, 580, 0, 800);
+  for (let i = 1; i <= 60; i++) moveSwipe(s, 20, 580 - 3 * (i % 2), i / 120);
+  assert.equal(s.active, false);
+  assert.ok(Math.abs(s.aimY - 580) < 1e-8);
+  moveSwipe(s, 20, 603, .8);
+  assert.ok(Math.abs(s.aimY - 603) < 1e-8);
+});
+
+test('slow adjustment stays precise and a quick flick still registers after an idle hold', () => {
+  const s = startSwipe(20, 580, 0, 800);
+  moveSwipe(s, 22, 560, .25);
+  assert.equal(s.aimY, 560);
+  moveSwipe(s, 22, 560, 2.5);
+  moveSwipe(s, 22, 545, 2.52);
+  moveSwipe(s, 22, 522, 2.55);
+  assert.ok(s.active);
+  assert.ok(s.aimY > 555);
+  const sparse = startSwipe(20, 580, 0, 800);
+  moveSwipe(sparse, 20, 540, 2);
+  assert.equal(sparse.active, false);
+});
+

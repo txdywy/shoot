@@ -1,7 +1,7 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
 import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js?v=2';
-import { createArms } from './arms.js?v=2';
+import { createArms } from './arms.js?v=3';
 import { createHoopFx } from './hoop-fx.js?v=3';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
@@ -1025,34 +1025,32 @@ export function createWorld(canvas) {
     }
   }
 
-  // 开场把所有材质的着色器先编译好、贴图先传到显卡，避免第一次出现时卡一下
+  // 单独 compile 不能触发某些驱动在首次绘制时创建的管线。
+  // 在加载页背后用小视口实际画一次，覆盖飞球、阴影、篮网、手臂与火花。
   function warmup() {
-    const tmp = new THREE.Group();
-    Object.values(ballMats).forEach((m, i) => {
-      const b = new THREE.Mesh(ballGeo, m);
-      b.position.set(i * 0.3, 1, 2);
-      tmp.add(b);
-    });
-    [[S.railGeo, S.rackMat], [S.legGeo, S.rackDark], [S.tagGeo, S.tagMat], [S.standGeo, S.standMat]].forEach(([g, m]) => tmp.add(new THREE.Mesh(g, m)));
-    scene.add(tmp);
-    const restore = [];
+    const viewport = renderer.getViewport(new THREE.Vector4());
+    const eye = camera.position.clone();
+    const rotation = camera.quaternion.clone();
+    const objects = [flying[0].mesh, flying[0].shadow, flashes[0].sp, ...hoopFx.objects, arms.root];
+    const restore = objects.map(o => [o, o.visible]);
     const counts = racksGroup.children.filter((m) => m.isInstancedMesh).map((m) => [m, m.count]);
-    counts.forEach(([m]) => { m.count = Math.max(1, m.count); });
-    [...flying.map((f) => f.mesh), ...flying.map((f) => f.shadow), ...flashes.map((f) => f.sp), ...hoopFx.objects, handBall, arms.root].forEach((o) => {
-      restore.push([o, o.visible]);
-      o.visible = true;
-    });
     try {
+      camera.position.set(0, 2, 8);
+      camera.lookAt(0, 2, 0);
+      counts.forEach(([m]) => { m.count = Math.max(1, m.count); });
+      objects.forEach(o => { o.visible = true; });
+      flying[0].mesh.position.set(0, 2, 1);
       [...Object.values(textures), ...arena.textures, ...hoopFx.textures, floorMap, clock.tex].forEach((t) => renderer.initTexture(t));
-      renderer.compile(scene, camera);
-    } catch (e) {
-      /* ignore */
+      renderer.setViewport(0, 0, 48, 48);
+      renderer.render(scene, camera);
+    } finally {
+      renderer.setViewport(viewport);
+      camera.position.copy(eye);
+      camera.quaternion.copy(rotation);
+      flying[0].mesh.position.set(0, 0, 0);
+      restore.forEach(([o, v]) => { o.visible = v; });
+      counts.forEach(([m, c]) => { m.count = c; });
     }
-    restore.forEach(([o, v]) => {
-      o.visible = v;
-    });
-    counts.forEach(([m, c]) => { m.count = c; });
-    scene.remove(tmp);
   }
 
   function resize(w, h) {

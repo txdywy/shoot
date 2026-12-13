@@ -4,26 +4,28 @@
 // 全部挂在相机上，坐标是相机空间（x 右、y 上、-z 前）。
 import * as THREE from '../vendor/three.module.min.js';
 
-// 把几个几何体合成一个（手掌 + 手指画一次就够）
+// 保留球和胶囊体的顶点索引，手指相邻三角形共用位置和法线。
 function merge(geos) {
-  const parts = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-  const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+  const n = geos.reduce((a, g) => a + g.attributes.position.count, 0);
+  const index = [];
   const pos = new Float32Array(n * 3);
   const nor = new Float32Array(n * 3);
   let o = 0;
-  parts.forEach((g) => {
+  geos.forEach((g) => {
     pos.set(g.attributes.position.array, o * 3);
     nor.set(g.attributes.normal.array, o * 3);
+    for (const i of g.index.array) index.push(i + o);
     o += g.attributes.position.count;
   });
   const out = new THREE.BufferGeometry();
+  out.setIndex(index);
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   return out;
 }
 
 // 手：手指沿 +Y，掌心朝 +Z，宽度沿 X，原点在手腕；单位是球的半径
-function handGeometry(mirror) {
+function handGeometry() {
   const g = [];
   // 手掌：压扁的球，边缘圆润
   const palm = new THREE.SphereGeometry(1, 12, 8);
@@ -65,22 +67,16 @@ function handGeometry(mirror) {
   t.rotateY(-0.5);
   t.translate(-0.38, 0.3, 0.08);
   g.push(t);
-  const geo = merge(g);
-  if (mirror) {
-    geo.scale(-1, 1, 1);
-    // 镜像后三角形朝向反了，翻回来
-    const p = geo.attributes.position.array;
-    const nn = geo.attributes.normal.array;
-    for (let i = 0; i < p.length; i += 9) {
-      for (let k = 0; k < 3; k += 1) {
-        const a = p[i + 3 + k];
-        p[i + 3 + k] = p[i + 6 + k];
-        p[i + 6 + k] = a;
-        const b = nn[i + 3 + k];
-        nn[i + 3 + k] = nn[i + 6 + k];
-        nn[i + 6 + k] = b;
-      }
-    }
+  return merge(g);
+}
+
+function mirroredHand(right) {
+  const geo = right.clone().scale(-1, 1, 1);
+  const idx = geo.index.array;
+  for (let i = 0; i < idx.length; i += 3) {
+    const b = idx[i + 1];
+    idx[i + 1] = idx[i + 2];
+    idx[i + 2] = b;
   }
   return geo;
 }
@@ -242,8 +238,8 @@ export function createArms(camera) {
   const upperGeo = armGeometry(UPPER_PROFILE);
   const foreGeo = armGeometry(FORE_PROFILE);
   const cuffGeo = new THREE.CylinderGeometry(0.9, 1, 1, 16, 1, true);
-  const handGeoR = handGeometry(false);
-  const handGeoL = handGeometry(true);
+  const handGeoR = handGeometry();
+  const handGeoL = mirroredHand(handGeoR);
   const jointGeo = new THREE.SphereGeometry(1, 12, 8);
 
   const mk = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -342,12 +338,16 @@ export function createArms(camera) {
     st.ballR = r;
     lift = liftAmt;
   }
+  function gripAt(out, l, r) {
+    out.set(B.x + handSign * r * (1.05 - 0.9 * l), B.y - r * (0.45 + 0.8 * l), B.z + r * (0.35 + 0.35 * l));
+  }
   function release() {
     if (st.mode !== 'hold') return;
     st.mode = 'follow';
     st.t = 0;
     relB.copy(B);
-    relW.copy(shooting.W);
+    // 快划时最后一次输入可能晚于已绘制的手腕位置。
+    gripAt(relW, smooth(lift), st.ballR);
   }
   function hide() {
     // 随球动作自己会收尾，不打断
@@ -420,7 +420,7 @@ export function createArms(camera) {
     if (st.mode === 'hold') {
       const l = smooth(lift);
       // 惯用手逐渐转到球的下后方托住；辅助扶球手留在另一侧
-      shooting.W.set(B.x + handSign * r * (1.05 - 0.9 * l), B.y - r * (0.45 + 0.8 * l), B.z + r * (0.35 + 0.35 * l));
+      gripAt(shooting.W, l, r);
       shooting.palm.set(B.x - shooting.W.x, B.y - shooting.W.y, B.z - shooting.W.z);
       shooting.fingers.set(-handSign * 0.15 * (1 - l), 0.55 + 0.25 * l, -0.8);
       guide.W.set(B.x - handSign * r * 1.12, B.y - r * 0.3, B.z + r * 0.25);

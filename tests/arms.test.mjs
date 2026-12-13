@@ -38,6 +38,22 @@ function checkMirrored(side, otherSide) {
   }
 }
 
+test('indexed palms preserve mirrored triangle winding and share vertices', () => {
+  const {right, left} = rig(shooter);
+  const a = right[2].geometry;
+  const b = left[2].geometry;
+  assert.ok(a.attributes.position.count < a.index.count / 3);
+  assert.equal(a.index.count, b.index.count);
+  for (let i = 0; i < a.index.count; i += 3) {
+    for (const k of [0, 1, 2]) {
+      const p = a.index.getX(i + k);
+      const q = b.index.getX(i + (k ? 3 - k : 0));
+      assert.equal(p, q);
+      assert.ok(a.attributes.position.getX(p) === -b.attributes.position.getX(q));
+    }
+  }
+});
+
 test('left shooter mirrors the anatomical hold, grip, elbow and follow-through, with equipment on its original side', () => {
   for (const wide of [false, true]) {
     const h = { hh: 0.32, hw: wide ? 0.57 : 0.148 };

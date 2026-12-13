@@ -26,7 +26,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=27" />
+  <link rel="stylesheet" href="css/style.css?v=28" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
 </head>
@@ -82,7 +82,8 @@
         <li><b>超远球 3 分：</b>2、3 号点之间和 3、4 号点之间各一个，离三分线约 6 英尺。</li>
         <li><b>70 秒：</b>总共 27 个球，满分 40 分。球离手时还没响哨就算。</li>
         <li><b>赛制：</b>首轮 8 人，前三名进决赛，决赛按首轮分数从低到高出场。平分加赛（首轮 30 秒，决赛 60 秒）。</li>
-        <li><b>操作：</b>触屏按住拖动准星，向上划动蓄力，松手出球。划得越远、越快，力道越大；斜划会带偏准星。只按住不划不会出球。电脑可以按住空格蓄力、用方向键瞄准，或用鼠标按住后松手。</li>
+        <li><b>触屏</b>　按住慢拖瞄准，上划蓄力，松手出球。划得越远、越快，力道越大。斜划可以调整方向，只按住不划不会出球。</li>
+        <li><b>电脑</b>　按住鼠标拖动瞄准，或按住空格、回车蓄力。轻点方向键微调，长按加速。松手出球。</li>
         <li><b>体力：</b>比赛越往后，力度条越快、绿区越窄。每轮恢复满体力。自由练习不消耗体力。</li>
       </ul>
       <button class="btn primary" data-action="back-home">知道了</button>
@@ -201,12 +202,8 @@
     <div class="hud-jersey"><div id="hudPortrait" class="hud-portrait" aria-hidden="true"></div><canvas id="hudJersey" width="200" height="240"></canvas><div id="hudName"></div></div>
     <div class="hud-streak" id="hudStreak"></div>
     <div class="meter" id="meter" aria-hidden="true">
-      <div class="meter-halo"></div>
       <div class="meter-track" id="meterTrack">
-        <div class="meter-ticks"></div>
-        <div class="meter-zone" id="meterZone"><i></i></div>
-        <div class="meter-fill" id="meterFill"><div class="meter-energy"></div></div>
-        <div class="meter-perfect" id="meterPerfect"></div>
+        <canvas id="meterInk" width="64" height="600"></canvas>
         <div class="meter-mark" id="meterMark"></div>
       </div>
       <div class="meter-tip"><i></i><b class="meter-buff"></b></div>
@@ -317,6 +314,6 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=37"></script>
+  <script type="module" src="js/main.js?v=38"></script>
 </body>
 </html>

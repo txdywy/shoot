@@ -402,6 +402,31 @@ async function run(viewport, label) {
     assert.deepEqual(sequence, {started: true, charging: true, reticleShown: true,
       ignoredSecondFinger: true, bothAxes: true, noRimClamp: true, aimOnly: true,
       preservedBias: true, attempts: 0, holding: false});
+    const samples = await page.evaluate(() => {
+      const g = window.__shoot.app.game;
+      const touch = document.getElementById('touch');
+      const end = performance.now();
+      function sample(type, i, batch = []) {
+        const e = new PointerEvent(type, {
+          bubbles: true, button: 0, pointerType: 'touch', pointerId: 7, isPrimary: true,
+          clientX: 140 + i, clientY: 430 - 14 * i,
+        });
+        Object.defineProperty(e, 'timeStamp', { value: end - (6 - i) * 18 });
+        if (batch.length) Object.defineProperty(e, 'getCoalescedEvents', { value: () => batch });
+        return e;
+      }
+      return [false, true].map(combined => {
+        touch.dispatchEvent(sample('pointerdown', 0));
+        const moves = Array.from({length: 5}, (_, i) => sample('pointermove', i + 1));
+        if (!combined) for (const e of moves) touch.dispatchEvent(e);
+        touch.dispatchEvent(sample('pointermove', 6, combined ? moves : []));
+        const state = [g.aimX, g.aimY, g.swipe.active, g.swipe.power];
+        touch.dispatchEvent(sample('pointercancel', 6));
+        return state;
+      });
+    });
+    assert.equal(samples[0][2], true);
+    assert.deepEqual(samples[0], samples[1], 'separate and coalesced input must aim the same');
   }
   // Flight guide must update in the visible HUD, never intercept input,
   // and disappear on cancellation without consuming or rerolling the ball.

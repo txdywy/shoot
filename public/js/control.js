@@ -131,8 +131,21 @@ export function aimDrag(start, origin, point, size) {
   const available = delta > 0 ? size - start : start;
   return start + delta * available / Math.max(1, travel);
 }
-export function aimCorrection(start, direction, seconds, initial = false) {
-  return start + direction * ((initial ? 0.22 : 0) + seconds * 11);
+// 小幅横向晃动降低增益，超过 8 CSS 像素后完全保留原有斜划距离。
+export function touchAimX(origin, x) {
+  const dx = x - origin;
+  const t = Math.min(1, Math.abs(dx) / 8);
+  return origin + dx * (0.35 + 0.65 * t * t * (3 - 2 * t));
+}
+
+// 方向键轻按微调，持续按住在 160ms 内加速到原来的移速。
+// 用累计位移之差，避免依赖系统按键重复频率或显示器刷新率。
+function keyTravel(t) {
+  const ramp = Math.min(t, 0.16);
+  return 2 * ramp + 4.5 * ramp * ramp / 0.16 + 11 * (t - ramp);
+}
+export function aimCorrection(start, direction, seconds, initial = false, held = 0) {
+  return start + direction * ((initial ? 0.22 : 0) + keyTravel(held + seconds) - keyTravel(held));
 }
 
 // Camera looks at the hoop axis, slightly below the actual rim center.

@@ -1,9 +1,10 @@
+import { createMeter } from './meter.js';
 import { peakProfile, withPeakLook } from './peak-profile.js';
 import { createTeamMark } from './team-marks.js';
 import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
-import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
-import { createWorld } from './scene.js?v=6';
+import { startSwipe, moveSwipe, readSwipe, swipeDeadline } from './swipe.js?v=2';
+import { createWorld } from './scene.js?v=7';
 import { createFx, detectFxTier } from './fx.js?v=6';
 import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
@@ -15,7 +16,7 @@ import {
   holdForValue, judgeRelease, jumpReleaseErrors, launchReticleShot, G, BALL_R, RIM_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor, traceAimArc,
 } from './shot.js?v=3';
-import { cameraPath, staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=3';
+import { cameraPath, staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, touchAimX, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=4';
 import { portraitMarkup } from './portraits.js';
 import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
@@ -1638,6 +1639,7 @@ function currentContext(g) {
   };
 }
 
+const meterArt = createMeter($('meterInk'));
 function layoutMeter(g) {
   clearMeter();
   const s = shotShooter();
@@ -1650,38 +1652,31 @@ function layoutMeter(g) {
   const hi = toPct(targetSec + zone / 2000);
   g.sweetLo = lo / 100;
   g.sweetHi = hi / 100;
-  Object.assign($('meterZone').style, { bottom: `${lo}%`, height: `${hi - lo}%` });
-  // 能量柱的元素分段（冰、雷、火、金）按这一球的绿区位置排
-  meter.style.setProperty('--lo', String(Math.round(lo * 10) / 1000));
-  meter.style.setProperty('--hi', String(Math.round(hi * 10) / 1000));
-  // Pin the sweet-spot mark to the player's intended release, not the visual
-  // midpoint of a timing band (the power curve is deliberately asymmetric).
-  const sweet = 100 * plan.sweetPower;
-  Object.assign($('meterPerfect').style, { bottom: `${sweet - 0.65}%`, height: '1.3%' });
+  meterArt.prepare(g.sweetLo, g.sweetHi, plan.sweetPower);
   setMeterFill(0);
   $('meterMark').style.display = 'none';
   meter.dataset.energy = 'ignite';
   meter.classList.add('show');
-  meterRect = null;
 }
 
-// 蓄力槽在屏幕上的位置（每球量一次），粒子从能量柱顶端冒出来
+// 量固定外框，避开槽身弹跳动画；窗口尺寸变化时才需要重新测量。
 function meterTip(power) {
   if (!meterRect) {
-    const r = $('meterTrack').getBoundingClientRect();
+    const r = meter.getBoundingClientRect();
     if (!r.height) return null;
     meterRect = { x: r.left + r.width / 2, bottom: r.bottom, h: r.height, half: r.width / 2 };
   }
   return { x: meterRect.x, y: meterRect.bottom - meterRect.h * Math.max(0, Math.min(1, power)), bottom: meterRect.bottom, half: meterRect.half };
 }
 
-// One CSS variable drives the fill and its leading edge through transforms.
+// 画面和指示灯使用同一个力度采样。
 let meterPct = -1;
 let meterHide = 0;
 function setMeterFill(pct) {
   const v = Math.round(pct * 10) / 10;
   if (v === meterPct) return;
   meterPct = v;
+  meterArt.fill(v / 100);
   meter.style.setProperty('--charge', String(v / 100));
 }
 
@@ -1776,10 +1771,11 @@ const AIM_KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], Arro
 function advanceKeyAim(g, at) {
   if (!g.aimKeys?.size || at <= g.aimKeyAt) return;
   const dt = at - g.aimKeyAt;
-  for (const key of g.aimKeys) {
+  for (const [key, since] of g.aimKeys) {
     const [x, y] = AIM_KEYS[key];
-    g.aimX = aimCorrection(g.aimX, x, dt);
-    g.aimY = aimCorrection(g.aimY, y, dt);
+    const held = Math.max(0, g.aimKeyAt - since);
+    if (x) g.aimX = aimCorrection(g.aimX, x, dt, false, held);
+    if (y) g.aimY = aimCorrection(g.aimY, y, dt, false, held);
   }
   g.aimKeyAt = at;
 }
@@ -1796,6 +1792,8 @@ function startHold(at = now()) {
   const g = app.game;
   unlockAudio();
   if (g) syncRoundTime(g, at);
+  // A press can arrive between the end of a move and its next animation frame.
+  if (g && !g.paused && g.camT < 1 && g.camTo && at >= g.readyAt) moveCamera(g, g.camTo, true);
   if (!canShoot(g, at)) return false;
   // 下一球开始蓄力：篮筐附近的光芒、星芒、边缘光和标题马上让开，不挡视线、不打断节奏
   calmCelebration();
@@ -1813,11 +1811,13 @@ function startHold(at = now()) {
   g.aimY0 = g.aimY = initialAim.y;
   g.arcAt = -Infinity;
   g.arcPath = '';
+  g.arcPose = null;
   g.aimKeys?.clear();
   g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
   layoutMeter(g);
   meter.dataset.phase = 'rise';
   const spot = projectReticle();
+  g.aimProjection = spot;
   showReticle(g, spot);
   reticle.classList.add('show');
   sfx.gather();
@@ -1907,34 +1907,29 @@ touchEl.addEventListener('pointerdown', (e) => {
   g.pointerY = e.clientY;
   if (e.pointerType === 'touch' || e.pointerType === 'pen') {
     g.swipe = startSwipe(e.clientX, e.clientY, at, viewportH);
-    g.swipeVisualY = e.clientY;
-    g.swipeAim = null;
-    g.swipeAimOffset = 0;
     updateSwipeGuide(g, readSwipe(g.swipe, at));
   }
   try { touchEl.setPointerCapture(e.pointerId); } catch {}
 });
-function moveAim(g, x, y, at) {
+function moveAim(g, e, at) {
+  let { clientX: x, clientY: y } = e;
   if (g.swipe) {
-    const rawY = y;
-    moveSwipe(g.swipe, x, y, at);
-    const sample = readSwipe(g.swipe, at);
-    if (sample.active) {
-      // Preserve the last displayed point when the swipe qualifies. Spend
-      // most of the remaining vertical motion on power, not a sudden aim jump.
-      if (!g.swipeAim) g.swipeAim = { finger: g.swipe.lastY ?? g.pointerY, visual: g.swipeVisualY };
-      y = g.swipeAim.visual + (y - g.swipeAim.finger) * (0.044 + 0.045 * sample.pace);
-    } else {
-      if (g.swipeAim) {
-        g.swipeAim = null;
-        g.swipeAimOffset = g.swipeVisualY - y;
-      }
-      y += g.swipeAimOffset;
+    // Process the real samples in timestamp order before checking the final
+    // sample for expiry. A valid lift in the batch may have extended its deadline.
+    for (const sub of e.getCoalescedEvents?.() ?? []) {
+      if (sub.timeStamp >= e.timeStamp) continue;
+      const t = eventSec(sub);
+      if (t <= g.swipe.at) continue;
+      if (g.swipe.active && settleTimeout(g, t)) return;
+      moveSwipe(g.swipe, sub.clientX, sub.clientY, t);
     }
-    g.swipe.lastY = rawY;
-    g.swipeVisualY = y;
+    if (g.swipe.active && settleTimeout(g, at)) return;
+    moveSwipe(g.swipe, x, y, at);
+    x = touchAimX(g.pointerX, g.swipe.x);
+    y = g.swipe.aimY;
   }
-  const spot = projectReticle();
+  // Convert the drag with the same scale throughout the gesture, even while jumping.
+  const spot = g.aimProjection;
   const cx = viewportW / 2;
   g.aimX = (aimDrag(cx + g.aimX0 * spot.radius, g.pointerX, x, viewportW) - cx) / spot.radius;
   g.aimY = (spot.y - aimDrag(spot.y - g.aimY0 * spot.radius, g.pointerY, y, viewportH)) / spot.radius;
@@ -1942,14 +1937,7 @@ function moveAim(g, x, y, at) {
 window.addEventListener('pointermove', (e) => {
   const g = app.game;
   if (!g?.holding || g.pointer !== e.pointerId) return;
-  const at = eventSec(e);
-  if (g.swipe) {
-    if (settleTimeout(g, at)) return;
-    for (const sub of (e.getCoalescedEvents?.() || [])) {
-      if (sub.timeStamp < e.timeStamp) moveSwipe(g.swipe, sub.clientX, sub.clientY, eventSec(sub));
-    }
-  }
-  moveAim(g, e.clientX, e.clientY, at);
+  moveAim(g, e, eventSec(e));
 });
 window.addEventListener('pointerup', (e) => {
   const g = app.game;
@@ -1957,8 +1945,7 @@ window.addEventListener('pointerup', (e) => {
   if (e.isTrusted) unlockAudio();
   e.preventDefault();
   const at = eventSec(e);
-  if (g.swipe && settleTimeout(g, at)) return;
-  moveAim(g, e.clientX, e.clientY, at);
+  moveAim(g, e, at);
   endHold(g, at);
 });
 // Capture can be revoked when changing the viewport or crossing a HUD
@@ -1985,7 +1972,7 @@ window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     const at = eventSec(e);
     advanceKeyAim(g, at);
-    (g.aimKeys ??= new Set()).add(e.code);
+    (g.aimKeys ??= new Map()).set(e.code, at);
     g.aimKeyAt = at;
     const [x, y] = AIM_KEYS[e.code];
     g.aimX = aimCorrection(g.aimX, x, 0, true);
@@ -2024,15 +2011,19 @@ function releaseFrame(g, hold, swipe) {
 const arcOrigin = new THREE.Vector3();
 const arcProjection = new THREE.Vector3();
 function updateAimArc(g, at, hold, swipe) {
-  // Keep updates responsive without adding a second 3D draw or per-frame
-  // physics solve. A stationary touch can keep its identical SVG path.
-  if (at - g.arcAt < 1 / 24) return;
+  // A drag gets the next frame. When only charge changes, limit how often
+  // we solve the preview. The real release always uses the exact event time.
+  const last = g.arcPose;
+  const moved = !last || g.aimX !== last.x || g.aimY !== last.y ||
+    last.w !== viewportW || last.h !== viewportH;
+  if (!moved && (hold === last.hold || at - g.arcAt < 1 / 30)) return;
   g.arcAt = at;
+  g.arcPose = { x: g.aimX, y: g.aimY, hold, w: viewportW, h: viewportH };
   const { fall, judge } = releaseFrame(g, hold, swipe);
   const s = shotShooter();
   const err = jumpReleaseErrors(judge, s, fall, null); // never consume actual shot randomness
-  camera.updateMatrixWorld(true);
-  camera.localToWorld(arcOrigin.copy(world.handBall.position));
+  camera.updateWorldMatrix(true, false);
+  arcOrigin.copy(world.handBall.position).applyMatrix4(camera.matrixWorld);
   let d = '';
   let first = true;
   let lastX, lastY;
@@ -2062,7 +2053,6 @@ function shoot(g, hold, swipe = null) {
   g.holding = false;
   clearInput(g);
   if (g.motion) g.motion.rel = hold;
-  world.arms.release();
   const s = shotShooter();
   const ctx = g.shotContext;
   const plan = g.motion.plan;
@@ -2075,8 +2065,10 @@ function shoot(g, hold, swipe = null) {
   const pose = motionAt(g.motion.plan, hold, null);
   const hp = handPose();
   chargeBallPosition(tmpV, s, hp, pose);
+  world.handBall.rotation.x = g.gripAngle - pose.lift * 0.9;
+  world.arms.hold(tmpV, BALL_R * hp.scale, pose.lift);
+  world.arms.release();
   placeCamera(motionCamera(camTmp, g.camPos, pose));
-  camera.updateMatrixWorld(true);
   camera.localToWorld(tmpV);
   const from = { x: tmpV.x, y: tmpV.y, z: tmpV.z };
   const { velocity, spin } = launchReticleShot(from, s.arc, err, g.aimX, g.aimY, fall);
@@ -2144,12 +2136,9 @@ function takeHeldBall(g) {
   return shot;
 }
 
-function settleTimeout(g, at, frame = null) {
+function settleTimeout(g, at) {
   if (!g?.holding) return false;
-  const sample = g.swipe ? (frame ?? readSwipe(g.swipe, at)) : null;
-  if (sample && !sample.expired) return false;
-  const deadline = sample ? (Number.isFinite(sample.deadline) ? sample.deadline : at)
-    : g.holdStart + g.motion.plan.land;
+  const deadline = g.swipe ? swipeDeadline(g.swipe) : g.holdStart + g.motion.plan.land;
   if (at < deadline) return false;
   // Unblock ordering even if a lagged frame crosses both clocks at once.
   // A ball whose charge expired first is a miss; after the game buzzer it is unattempted.
@@ -2620,8 +2609,7 @@ function motionCamera(out, base, motion, bob = 0) {
 function stepGame(g, dt) {
   const s = shotShooter();
   const at = now();
-  const swipeFrame = g.holding && g.swipe ? readSwipe(g.swipe, at) : null;
-  settleTimeout(g, at, swipeFrame);
+  settleTimeout(g, at);
   syncRoundTime(g, at);
 
   // 镜头移动（换架时小跑过去，镜头随步子轻轻起伏）
@@ -2639,7 +2627,7 @@ function stepGame(g, dt) {
   const hb = world.handBall;
   const hp = handPose();
   let mo = null;
-  const swipe = g.holding ? swipeFrame : null;
+  const swipe = g.holding && g.swipe ? readSwipe(g.swipe, at) : null;
   if (g.holding) advanceKeyAim(g, at);
   if (g.motion) {
     const poseAt = swipe ? swipePoseTime(swipe, g.motion.plan) : at - g.motion.start;
@@ -2742,12 +2730,12 @@ function stepGame(g, dt) {
 featuredLineup();
 refreshHome();
 requestAnimationFrame(() => {
-  // 加载页还在时把着色器和贴图都准备好，第一次投篮不卡
-  world.warmup();
+  // 预热失败时仍允许驱动按需编译，避免停留在加载页。
+  try { world.warmup(); } catch (error) { console.warn('3D 预热失败', error); }
   requestAnimationFrame((t) => {
     lastFrame = t;
+    show('home');
     frame(t);
-    setTimeout(() => show('home'), 250);
   });
 });
 

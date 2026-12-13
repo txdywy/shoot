@@ -1,9 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimDrag, aimCorrection, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight, reticleStart } from '../public/js/control.js';
+import { aimDrag, aimCorrection, touchAimX, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight, reticleStart } from '../public/js/control.js';
 import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue, traceAimArc } from '../public/js/shot.js';
 import { SHOOTERS } from '../public/js/shooters.js';
 import { buildSpots } from '../public/js/contest.js';
+
+test('thumb jitter is damped symmetrically without restricting deliberate horizontal travel', () => {
+  assert.ok(touchAimX(100, 102) > 100 && touchAimX(100, 102) < 101);
+  assert.equal(touchAimX(100, 98) + touchAimX(100, 102), 200);
+  for (const x of [0, 92, 100, 108, 320]) assert.equal(touchAimX(100, x), x);
+});
+
+test('short arrow taps make fine adjustments, sustained movement is frame independent', () => {
+  const tap = aimCorrection(0, 1, .05, true);
+  assert.ok(tap > .22 && tap < .45);
+  const one = aimCorrection(0, 1, .5, true);
+  for (const fps of [30, 60, 120, 144]) {
+    let aim = 0;
+    for (let i = 0; i < fps / 2; i++) aim = aimCorrection(aim, 1, 1 / fps, i === 0, i / fps);
+    assert.ok(Math.abs(aim - one) < 1e-9);
+  }
+  assert.ok(Math.abs(aimCorrection(0, -1, .1, false, .3) + 1.1) < 1e-9);
+});
 
 test('two-axis correction corresponds to the projected size of the physical rim', () => {
   for (const [height, focal] of [[568,406],[844,603],[768,780]]) {
