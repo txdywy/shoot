@@ -134,7 +134,12 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
       void main() {
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = size > 0.0 ? min(220.0, size * scale / max(0.2, -mv.z)) : 0.0;
+        if (size <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 1.0;
+          return;
+        }
+        gl_PointSize = min(220.0, size * scale / max(0.2, -mv.z));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
@@ -184,13 +189,16 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
   }
 
   // 拖尾：每秒约 90 颗，金色（完美出手）或者火焰（火热状态）
-  const trailAcc = new WeakMap();
+  const sample = new THREE.Vector3();
+  const jitter = () => (Math.random() - 0.5) * 0.06;
   function trail(slot, kind, dt) {
-    const p = slot.mesh.position;
-    let acc = (trailAcc.get(slot) || 0) + dt * (N >= 400 ? 90 : 50);
+    const count = dt * (N >= 400 ? 90 : 50);
+    let acc = slot.trailAcc + count;
     while (acc >= 1) {
       acc -= 1;
-      const j = () => (Math.random() - 0.5) * 0.06;
+      // 按发射时刻沿飞行轨迹布点，避免慢帧把整串火星挤在球心。
+      const p = sample.lerpVectors(slot.previous, slot.mesh.position, 1 - acc / count);
+      const j = jitter;
       if (kind === 'fire') {
         const hot = Math.random();
         emit(p.x + j(), p.y + j(), p.z + j(), j() * 4, 0.5 + Math.random() * 0.6, j() * 4,
@@ -201,7 +209,7 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
           0.3 + Math.random() * 0.25, 0.07 + Math.random() * 0.06, 1.5, 1.15, 0.45, -1.5);
       }
     }
-    trailAcc.set(slot, acc);
+    slot.trailAcc = acc;
   }
 
   // ---------- 播放 ----------
@@ -285,6 +293,7 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
     if (alive > 0) {
       const h = renderer.domElement.height || 800;
       pointsMat.uniforms.scale.value = h / (2 * Math.tan((camera.fov * Math.PI) / 360)) * camera.zoom;
+      const k = Math.exp(-1.2 * dt);
       alive = 0;
       for (let i = 0; i < N; i += 1) {
         if (life[i] <= 0) continue;
@@ -296,7 +305,6 @@ export function createHoopFx(THREE, scene, { rimMat, ledMat, net, budget = 420 }
           continue;
         }
         alive += 1;
-        const k = Math.exp(-1.2 * dt);
         vel[i * 3] *= k;
         vel[i * 3 + 1] = vel[i * 3 + 1] * k + grav[i] * dt;
         vel[i * 3 + 2] *= k;

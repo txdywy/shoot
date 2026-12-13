@@ -10,6 +10,19 @@ export const GRAB_SEC = 0.42;
 export const MOVE_SEC = 1.0;
 export const MOVE_LEAD_SEC = 0.18;
 
+// 场内投篮点都在篮筐前方。沿极角和距离平滑换位，跨底角时也留在场内。
+export function cameraPath(out, from, to, t) {
+  const u = clamp(t);
+  const e = u * u * u * (10 + u * (6 * u - 15));
+  const start = Math.atan2(from.x, from.z);
+  const angle = start + (Math.atan2(to.x, to.z) - start) * e;
+  const radius = Math.hypot(from.x, from.z) * (1 - e) + Math.hypot(to.x, to.z) * e;
+  out.x = radius * Math.sin(angle);
+  out.y = from.y + (to.y - from.y) * e;
+  out.z = radius * Math.cos(angle);
+  return out;
+}
+
 const rulesFor = (difficulty) => RULES[difficulty] || RULES.normal;
 
 // A game owns one sample until the ball is released; cancellation is not a reroll.

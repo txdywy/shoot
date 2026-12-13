@@ -345,7 +345,12 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   pointer-events: none;
 }
 .hud-spot:empty { display: none; }
-.hud-spot { transition: opacity .2s; }
+.hud-spot, .hud-dots, .hud-stamina, .hud-target { transition: opacity .2s; }
+/* 抛物线顶点经过屏幕上方时给球让出视线，计时和比分保持可读。 */
+.hud.in-flight :is(.hud-spot, .hud-dots, .hud-stamina, .hud-target) {
+  opacity: 0;
+  transition-duration: .09s;
+}
 .hud-spot.fx-dim { opacity: 0; }
 .hud-spot b { color: var(--gold); }
 

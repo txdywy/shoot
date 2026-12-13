@@ -165,28 +165,20 @@ function airAccel(v, w, out) {
   out.z = -DRAG_K * sp * v.z + MAGNUS_K * (w.x * v.y - w.y * v.x);
 }
 
-// 只算空中飞行（不碰任何东西），返回球心下落穿过 targetY 时的水平距离
-function flightReach(from, dirX, dirZ, speed, th, targetY) {
-  const v = { x: dirX * speed * Math.cos(th), y: speed * Math.sin(th), z: dirZ * speed * Math.cos(th) };
-  const w = backspinFor(v);
-  const p = { x: 0, y: from.y, z: 0 };
-  const a = { x: 0, y: 0, z: 0 };
+// 求初速时只有纯后旋，阻力和马格努斯力都在投篮平面内。
+// 在该平面用同样的 480 Hz 步长求射程，实际碰撞仍走三维 stepBall。
+function flightReach(y, vx, vy) {
+  let x = 0;
+  const lift = MAGNUS_K * BACKSPIN;
   for (let i = 0; i < 4000; i += 1) {
-    const py = p.y;
-    const px = p.x;
-    const pz = p.z;
-    airAccel(v, w, a);
-    v.x += a.x * STEP;
-    v.y += a.y * STEP;
-    v.z += a.z * STEP;
-    p.x += v.x * STEP;
-    p.y += v.y * STEP;
-    p.z += v.z * STEP;
-    if (v.y < 0 && py >= targetY && p.y < targetY) {
-      const f = (py - targetY) / (py - p.y);
-      return Math.hypot(px + (p.x - px) * f, pz + (p.z - pz) * f);
-    }
-    if (v.y < 0 && p.y < targetY) return 0;
+    const drag = DRAG_K * Math.sqrt(vx * vx + vy * vy);
+    const ax = -drag * vx - lift * vy;
+    vy += (-drag * vy + lift * vx - G) * STEP;
+    vx += ax * STEP;
+    const py = y;
+    y += vy * STEP;
+    if (vy < 0 && y < RIM_H) return py < RIM_H ? 0 : x + vx * (py - RIM_H) / -vy;
+    x += vx * STEP;
   }
   return 0;
 }
@@ -199,15 +191,16 @@ export function launchVelocity(from, arcDeg, errors = { power: 0, side: 0 }, tar
   const tz = target?.z ?? (-from.z / l0) * AIM_BACK;
   let dx = tx - from.x;
   let dz = tz - from.z;
-  const d = Math.max(0.08, Math.hypot(dx, dz));
-  const ux = dx / d;
-  const uz = dz / d;
+  const distance = Math.hypot(dx, dz);
+  const d = Math.max(0.08, distance);
   const th = (arcDeg * Math.PI) / 180;
+  const horizontal = Math.cos(th) * (distance / d);
+  const vertical = Math.sin(th);
   let lo = 2;
   let hi = 25;
   for (let i = 0, steps = target ? 14 : 24; i < steps; i += 1) {
     const mid = (lo + hi) / 2;
-    if (flightReach(from, ux, uz, mid, th, RIM_H) < d) lo = mid;
+    if (flightReach(from.y, mid * horizontal, mid * vertical) < d) lo = mid;
     else hi = mid;
   }
   const v = ((lo + hi) / 2) * (1 + errors.power);

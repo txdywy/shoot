@@ -402,7 +402,7 @@ export function createArms(camera) {
     st.t += dt;
     const r = st.ballR;
     const target = st.mode === 'down' ? 0 : 1;
-    shown += (target - shown) * Math.min(1, dt * (target ? 14 : 5));
+    shown += (target - shown) * (1 - Math.exp(-dt * (target ? 16 : 5.2)));
     if (shown < 0.01 && st.mode === 'down') {
       root.visible = false;
       return;
@@ -447,10 +447,13 @@ export function createArms(camera) {
       R.W.y -= dt * hp.hh * 3;
       L.W.y -= dt * hp.hh * 3;
     }
-    R.W.y -= drop;
-    L.W.y -= drop;
+    // 收手时 W 已是上一帧的位置，不能再次累加整个下沉量。
+    if (st.mode !== 'down') {
+      R.W.y -= drop;
+      L.W.y -= drop;
+    }
     // 换动作的前 0.2 秒平滑过渡，免得手臂瞬移
-    const kb = st.t < 0.2 ? 1 - Math.exp(-dt * 20) : 1;
+    const kb = st.mode === 'down' ? 1 : 1 - Math.exp(-dt * 20) * (1 - smooth(st.t / 0.2));
     [R, L].forEach((a) => {
       if (!a.init) {
         a.Wp = a.W.clone();

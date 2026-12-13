@@ -3,8 +3,8 @@ import { createTeamMark } from './team-marks.js';
 import { rosterMatches, popularRoster, pickContestOpponents, ROSTER_PAGE_SIZE } from './selection.js';
 import { paintResult, summarizeRound } from './result.js';
 import { startSwipe, moveSwipe, readSwipe } from './swipe.js';
-import { createWorld } from './scene.js?v=5';
-import { createFx, detectFxTier } from './fx.js?v=5';
+import { createWorld } from './scene.js?v=6';
+import { createFx, detectFxTier } from './fx.js?v=6';
 import { planCelebration, rackSweep } from './celebrate.js?v=2';
 import { SHOOTERS, STATION_NAMES, getShooter, ratings } from './shooters.js';
 import {
@@ -14,8 +14,8 @@ import {
 import {
   holdForValue, judgeRelease, jumpReleaseErrors, launchReticleShot, G, BALL_R, RIM_R,
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor, traceAimArc,
-} from './shot.js?v=2';
-import { staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=2';
+} from './shot.js?v=3';
+import { cameraPath, staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js?v=3';
 import { portraitMarkup } from './portraits.js';
 import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
@@ -864,8 +864,9 @@ function motionAt(plan, t, rel) {
   // 落地缓冲
   const tl = t - plan.land;
   const land = Math.min(0.06, 0.03 + plan.jump * 0.1);
-  dy = -land * Math.sin(Math.PI * Math.min(1, tl / 0.22));
-  back = plan.fade * Math.max(0, 1 - tl / 0.5);
+  const settle = Math.min(1, tl / 0.26);
+  dy = -land * 6.75 * settle * (1 - settle) ** 2;
+  back = plan.fade * (1 - smooth(tl / 0.5));
   return { dy, back, lift: 1, dip: 0, done: tl > 0.5 };
 }
 
@@ -1081,14 +1082,9 @@ function setJumpSpot(g, id, { instant = false, lead = true } = {}) {
   if (instant) {
     moveCamera(g, eye, true);
     g.readyAt = now() + 0.1;
-  } else if (lead) {
-    setTimeout(() => {
-      if (app.game === g) moveCamera(g, eye);
-    }, 1000 * MOVE_LEAD_SEC);
-    g.readyAt = now() + MOVE_SEC + MOVE_LEAD_SEC;
   } else {
     moveCamera(g, eye);
-    g.readyAt = now() + MOVE_SEC;
+    g.readyAt = now() + MOVE_SEC + (lead ? MOVE_LEAD_SEC : 0);
   }
   updateSpotLabel();
   renderJumpBar();
@@ -1425,6 +1421,7 @@ function resume() {
   if (g.endAt) g.endAt += gap;
   if (g.jump?.clockEnd) g.jump.clockEnd += gap;
   if (g.jump?.startedAt) g.jump.startedAt += gap;
+  if (g.motion) g.motion.start += gap;
   g.paused = false;
   g.clockAt = g.started ? t : null;
   show(null);
@@ -1453,6 +1450,7 @@ function bigScreen() {
 
 function setupHud() {
   const g = app.game;
+  $('hud').classList.remove('in-flight');
   const s = app.shooter;
   drawJersey($('hudJersey'), s, { back: true });
   $('hudName').textContent = s.nameCn;
@@ -1802,6 +1800,7 @@ function startHold(at = now()) {
   // 下一球开始蓄力：篮筐附近的光芒、星芒、边缘光和标题马上让开，不挡视线、不打断节奏
   calmCelebration();
   g.holding = true;
+  g.gripAngle = world.handBall.rotation.x;
   g.holdStart = at;
   g.swipe = null;
   const s = shotShooter();
@@ -2183,10 +2182,7 @@ function prepareNextBall(g) {
       g.readyAt = Infinity;
     } else if (g.round.rackFinished) {
       g.readyAt = now() + MOVE_SEC + MOVE_LEAD_SEC;
-      const eye = eyeFor(g.round.currentSpot);
-      setTimeout(() => {
-        if (app.game === g) moveCamera(g, eye);
-      }, 1000 * MOVE_LEAD_SEC);
+      moveCamera(g, eyeFor(g.round.currentSpot));
       world.setHandBall(g.round.currentBall.type);
       updateSpotLabel();
     } else {
@@ -2436,6 +2432,7 @@ function handleEvents(g, f) {
       world.hitBoard(e.speed);
     } else if (e.type === 'net') {
       sfx.swish();
+      world.kickNet(Math.min(2.4, e.speed * 0.35), f.phys.v.x * 0.45, f.phys.v.z * 0.45);
     } else if (e.type === 'floor') {
       sfx.bounce(e.speed);
     }
@@ -2630,11 +2627,11 @@ function stepGame(g, dt) {
   // 镜头移动（换架时小跑过去，镜头随步子轻轻起伏）
   let stepBob = 0;
   if (g.camT < 1 && g.camTo) {
-    g.camT = Math.min(1, g.camT + dt / MOVE_SEC);
-    const e = g.camT < 0.5 ? 2 * g.camT * g.camT : 1 - (-2 * g.camT + 2) ** 2 / 2;
+    // 与可接球时刻共用时钟，暂停或掉帧后不会额外等镜头。
+    if (Number.isFinite(g.readyAt)) g.camT = Math.max(0, Math.min(1, 1 - (g.readyAt - at) / MOVE_SEC));
     if (!g.camPos) g.camPos = new THREE.Vector3();
-    g.camPos.copy(g.camFrom).lerp(g.camTo, e);
-    stepBob = -0.035 * Math.abs(Math.sin(g.camT * Math.PI * 4)) * Math.sin(g.camT * Math.PI);
+    cameraPath(g.camPos, g.camFrom, g.camTo, g.camT);
+    if (fx.tier !== 'min') stepBob = -0.029 * Math.sin(g.camT * Math.PI * 4) ** 2 * Math.sin(g.camT * Math.PI);
   }
   if (!g.camPos) g.camPos = camera.position.clone();
 
@@ -2667,15 +2664,15 @@ function stepGame(g, dt) {
     const L = mo ? mo.lift : 0;
     hb.visible = true;
     chargeBallPosition(hb.position, s, hp, mo);
-    hb.rotation.x = -L * 0.9;
+    hb.rotation.x = g.gripAngle - L * 0.9;
     world.arms.hold(hb.position, BALL_R * hb.scale.x, L);
   } else if (!world.arms.busy() && (canShoot(g) || (g.started && !g.over && now() >= g.readyAt - 0.25 && g.camT >= 1))) {
     // 拿球：从右下方抬进画面
-    const ready = Math.min(1, Math.max(0, 1 - (g.readyAt - now()) / 0.25));
+    const ready = smooth(1 - (g.readyAt - at) / 0.25);
     if (g.kind === 'practice' || g.kind === 'jump' || g.round.currentBall) {
       if (!hb.visible) hb.rotation.set(Math.random() * 6, Math.random() * 6, 0);
       hb.visible = true;
-      hb.position.set(shotHandSign(s) * hp.hw * (0.3 + (1 - ready) * 0.5), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(now() * 3) * 0.003, -HAND_D);
+      hb.position.set(shotHandSign(s) * hp.hw * (0.3 + (1 - ready) ** 2 * 0.5), hp.hh * (-0.62 - (1 - ready) * 0.6) + Math.sin(at * 3) * 0.003, -HAND_D);
       world.arms.hold(hb.position, BALL_R * hb.scale.x, 0);
     }
   } else {
@@ -2692,6 +2689,7 @@ function stepGame(g, dt) {
   }
 
   // 飞行的球：固定步长物理
+  let inFlight = false;
   for (let i = g.flying.length - 1; i >= 0; i -= 1) {
     const f = g.flying[i];
     f.acc += dt;
@@ -2707,6 +2705,7 @@ function stepGame(g, dt) {
       f.decided = true;
       resolveShot(g, f);
     }
+    if (!f.decided && f.phys.t < 1.4 && (f.phys.v.y > 0 || f.phys.p.y > RIM_H + 0.35)) inFlight = true;
     if (f.decided) {
       f.life += dt;
       if (f.life > 2.2 || f.phys.done) {
@@ -2714,6 +2713,10 @@ function stepGame(g, dt) {
         g.flying.splice(i, 1);
       }
     }
+  }
+  if (inFlight !== g.inFlight) {
+    g.inFlight = inFlight;
+    $('hud').classList.toggle('in-flight', inFlight);
   }
 
   // 跳投挑战结束：时间到（或环游世界走完），等最后一个球落定再结算

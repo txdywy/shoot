@@ -946,17 +946,24 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
   }
 
   // ---------- 每帧 ----------
-  // 特效正在放、帧时间却明显偏长（低于约 40 帧）时，以后都改放精简版
+  // 繁忙时快速降档；只在仍有特效且连续多个窗口流畅时恢复，避免空闲误判。
   let slowAcc = 0;
   let slowN = 0;
   let slow = false;
+  let smoothWindows = 0;
   function update(dt) {
     clock += dt;
-    if (alive > 120 && !slow && tier === 'high') {
+    if (tier === 'high' && dt > 0 && alive > (slow ? 50 : 120)) {
       slowAcc += Math.min(dt, 0.1);
       slowN += 1;
       if (slowN >= 24) {
-        if (slowAcc / slowN > 1 / 40) slow = true;
+        const avg = slowAcc / slowN;
+        if (avg > 1 / 40) slow = true;
+        smoothWindows = slow && avg < 1 / 56 ? smoothWindows + 1 : 0;
+        if (smoothWindows >= 8) {
+          slow = false;
+          smoothWindows = 0;
+        }
         slowAcc = 0;
         slowN = 0;
       }
@@ -972,13 +979,13 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
     for (let i = 0; i < MAX; i += 1) {
       const p = pool[i];
       if (!p.on) continue;
-      if (p.delay > 0) {
-        p.delay -= dt;
-        continue;
-      }
-      p.t += dt;
+      // 粒子在本帧中途出生，只前进出生后经过的时间。
+      const step = dt - p.delay;
+      p.delay = Math.max(0, -step);
+      if (step <= 0) continue;
+      p.t += step;
       if (p.fo > 0) {
-        p.fo -= dt;
+        p.fo -= step;
         if (p.fo <= 0) p.t = p.life;
       }
       if (p.t >= p.life) {
@@ -993,17 +1000,17 @@ export function createFx(canvas, { tier = 'high', win = globalThis } = {}) {
         }
         continue;
       }
-      const k = Math.exp(-p.drag * dt);
+      const k = Math.exp(-p.drag * step);
       p.vx *= k;
-      p.vy = p.vy * k + p.g * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.rot += p.vr * dt;
-      p.flip += p.vf * dt;
-      if (p.kind === K_CONFETTI) p.x += Math.sin(p.t * 3 + p.wob) * 30 * dt;
-      else if (p.kind === K_EMBER) p.x += Math.sin(p.t * 9 + p.wob) * 60 * dt;
-      else if (p.kind === K_FLAME) p.x += Math.sin(p.t * 14 + p.wob) * 40 * dt;
-      else if (p.kind === K_SNOW) p.x += Math.sin(p.t * 2.4 + p.wob) * 22 * dt;
+      p.vy = p.vy * k + p.g * step;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      p.rot += p.vr * step;
+      p.flip += p.vf * step;
+      if (p.kind === K_CONFETTI) p.x += Math.sin(p.t * 3 + p.wob) * 30 * step;
+      else if (p.kind === K_EMBER) p.x += Math.sin(p.t * 9 + p.wob) * 60 * step;
+      else if (p.kind === K_FLAME) p.x += Math.sin(p.t * 14 + p.wob) * 40 * step;
+      else if (p.kind === K_SNOW) p.x += Math.sin(p.t * 2.4 + p.wob) * 22 * step;
       else if (p.kind === K_METEOR && (!lite || Math.random() < 0.5)) {
         // 拖尾可能复用流星自己（池满时），所以位置和贴图先取出来
         const mx = p.x, my = p.y, img = p.burst;

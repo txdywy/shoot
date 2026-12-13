@@ -19,6 +19,24 @@ function fakeCtx() {
 
 globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: fakeCtx }) };
 
+test('heavy FX can recover after sustained smooth animation, but idle frames do not count', () => {
+  const fx = createFx({ getContext: fakeCtx });
+  const frames = (n, hz) => { for (let i = 0; i < n; i++) fx.update(1 / hz); };
+  fx.burst(10, 10, { n: 150, life: [2, 2] });
+  frames(24, 30);
+  assert.equal(fx.slow, true);
+  fx.setLite(true);
+  fx.clear();
+  frames(360, 60);
+  assert.equal(fx.slow, true);
+  fx.burst(10, 10, { n: 150, life: [4, 4] });
+  frames(96, 60);
+  assert.equal(fx.slow, true);
+  frames(96, 60);
+  fx.setLite(false);
+  assert.equal(fx.lite, false);
+});
+
 test('particles that die or trail while the pool is full never leave a null sprite', () => {
   const canvas = { width: 0, height: 0, style: {}, getContext: fakeCtx };
   const fx = createFx(canvas, { tier: 'low', win: { matchMedia: () => ({ matches: true }) } });

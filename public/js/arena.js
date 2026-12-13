@@ -354,6 +354,7 @@ function crowdMaterial(color, uniforms, twoTone = false) {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uCheer = uniforms.uCheer;
+    shader.uniforms.uBeat = uniforms.uBeat;
     let vs = shader.vertexShader;
     if (twoTone) {
       // 身体和头合成一个网格：头部顶点（aHead=1）用每个人自己的肤色 aSkin，身体用衣服颜色
@@ -362,15 +363,16 @@ function crowdMaterial(color, uniforms, twoTone = false) {
         .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor.xyz = mix(vColor.xyz, aSkin, aHead);\n#endif');
     }
     shader.vertexShader = vs
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uCheer;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uCheer;\nuniform float uBeat;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float ph = instanceMatrix[3].x * 1.73 + instanceMatrix[3].z * 2.31;
-          float sp = 2.2 + fract(ph * 0.37) * 2.0 + uCheer * 4.0;
+          float sp = 2.2 + fract(ph * 0.37) * 2.0;
           float amp = 0.012 + uCheer * (0.06 + fract(ph * 0.71) * 0.16);
-          transformed.y += amp * max(0.0, sin(uTime * sp + ph)) / max(0.001, length(instanceMatrix[1].xyz));
+          float jump = max(0.0, sin(uTime * sp + ph + uBeat));
+          transformed.y += amp * jump * jump / max(0.001, length(instanceMatrix[1].xyz));
         #endif`,
       );
   };
@@ -405,7 +407,7 @@ function standRows() {
 }
 
 export function buildArena(scene, renderer) {
-  const uniforms = { uTime: { value: 0 }, uCheer: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uCheer: { value: 0 }, uBeat: { value: 0 } };
   const r = rng(5);
   const seats = standRows();
   const tmpV = new THREE.Vector3();
@@ -453,21 +455,30 @@ export function buildArena(scene, renderer) {
   headGeo.scale(0.95, 1.15, 0.95);
   headGeo.translate(0, 0.68, 0);
   const fanGeo = (() => {
-    const parts = [bodyGeo, headGeo].map((g) => (g.index ? g.toNonIndexed() : g));
-    const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
-    const pos = new Float32Array(n * 3);
-    const nor = new Float32Array(n * 3);
-    const isHead = new Float32Array(n);
-    let o = 0;
-    parts.forEach((g, k) => {
-      pos.set(g.attributes.position.array, o * 3);
-      nor.set(g.attributes.normal.array, o * 3);
-      if (k === 1) isHead.fill(1, o, o + g.attributes.position.count);
-      o += g.attributes.position.count;
-    });
+    // 每名观众保留原来的 18 个三角形，但身体和头只需变换 12+6 个顶点。
+    const pos = Array.from(bodyGeo.attributes.position.array);
+    const nor = Array.from(bodyGeo.attributes.normal.array);
+    const idx = Array.from(bodyGeo.index.array);
+    const heads = new Map();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < headGeo.attributes.position.count; i++) {
+      v.fromBufferAttribute(headGeo.attributes.position, i);
+      const key = v.toArray().join(',');
+      if (!heads.has(key)) {
+        heads.set(key, pos.length / 3);
+        pos.push(v.x, v.y, v.z);
+        v.y -= 0.68;
+        v.normalize();
+        nor.push(v.x, v.y, v.z);
+      }
+      idx.push(heads.get(key));
+    }
+    const isHead = new Float32Array(pos.length / 3);
+    isHead.fill(1, bodyGeo.attributes.position.count);
     const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setIndex(idx);
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     out.setAttribute('aHead', new THREE.BufferAttribute(isHead, 1));
     return out;
   })();
@@ -487,6 +498,7 @@ export function buildArena(scene, renderer) {
   for (const [key, count] of tiles) {
     // Static vertex attributes are shared. Skin colors and matrices are per tile.
     const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(fanGeo.index);
     for (const [name, attribute] of Object.entries(fanGeo.attributes)) geometry.setAttribute(name, attribute);
     const skins = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
     geometry.setAttribute('aSkin', skins);
@@ -511,9 +523,10 @@ export function buildArena(scene, renderer) {
     tile.skins.setXYZ(i, col.r, col.g, col.b);
   });
   for (const {mesh} of tiles.values()) {
-    mesh.computeBoundingSphere();
-    // The vertex shader can raise a fan above its rest pose (~0.23 m).
-    mesh.boundingSphere.radius += 0.25;
+    // 长条形看台用包围球会多绘制侧后方整片观众。固定世界坐标包围盒只算一次。
+    mesh.computeBoundingBox();
+    mesh.boundingBox.max.y += 0.25;
+    mesh.frustumCulled = false;
     scene.add(mesh);
   }
 
@@ -695,12 +708,15 @@ export function buildArena(scene, renderer) {
   let cheer = 0;
   let cheerTarget = 0;
   let t = 0;
-  function update(dt) {
+  function update(dt, view) {
+    for (const {mesh} of tiles.values()) mesh.visible = view.intersectsBox(mesh.boundingBox);
     t += dt;
     uniforms.uTime.value = t;
-    cheer += (cheerTarget - cheer) * Math.min(1, dt * (cheerTarget > cheer ? 6 : 1.2));
+    cheer += (cheerTarget - cheer) * (1 - Math.exp(-dt * (cheerTarget > cheer ? 6 : 1.2)));
     cheerTarget = Math.max(0, cheerTarget - dt * 0.45);
     uniforms.uCheer.value = cheer;
+    // 累积相位，避免比赛越久，每次欢呼时观众跳得越快。
+    uniforms.uBeat.value = (uniforms.uBeat.value + dt * cheer * 4) % (2 * Math.PI);
     // LED 广告带缓慢滚动
     ribbonTex.offset.x = (t * 0.012) % 1;
     sideRibbonTex.offset.x = (t * 0.012) % 1;

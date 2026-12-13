@@ -1,8 +1,8 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
-import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js';
-import { createArms } from './arms.js';
-import { createHoopFx } from './hoop-fx.js?v=2';
+import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js?v=2';
+import { createArms } from './arms.js?v=2';
+import { createHoopFx } from './hoop-fx.js?v=3';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
   spotPosition,
@@ -338,7 +338,7 @@ const NET_LEVELS = 7;
 const NET_DEPTH = 0.45;
 const NET_BOTTOM_R = 0.135;
 
-function buildNet() {
+export function buildNet() {
   const base = [];
   for (let l = 0; l < NET_LEVELS; l += 1) {
     const f = l / (NET_LEVELS - 1);
@@ -371,26 +371,40 @@ function buildNet() {
   }
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(base);
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setIndex(idx);
   const net = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
   net.frustumCulled = false;
-  net.userData = { base: new Float32Array(base), prev: new Float32Array(base), links: new Float32Array(links), awake: 0 };
+  net.userData = { base: new Float32Array(base), prev: new Float32Array(base), links: new Float32Array(links), awake: 0, acc: 0 };
   return net;
 }
 
 const NET_TOP = NET_STRANDS; // 顶圈节点个数
-function updateNet(net, dt, balls, rimDy) {
+const NET_STEP = 1 / 120;
+// 整段轨迹都在网外才跳过，低帧率下高速穿网也能被检测到。
+export function nearNet(a, b) {
+  return Math.min(a.y, b.y) <= RIM_H + 0.2 && Math.max(a.y, b.y) >= RIM_H - NET_DEPTH - 0.2
+    && Math.min(a.x, b.x) <= 0.5 && Math.max(a.x, b.x) >= -0.5
+    && Math.min(a.z, b.z) <= 0.5 && Math.max(a.z, b.z) >= -0.5;
+}
+export function updateNet(net, dt, balls, rimDy) {
   const u = net.userData;
-  if (u.awake <= 0 && balls.length === 0 && rimDy === 0) return;
-  u.awake -= dt;
+  if (balls.length || rimDy) u.awake = 2.5;
+  if (u.awake <= 0 || dt <= 0) return;
+  u.awake = Math.max(0, u.awake - dt);
   const pos = net.geometry.attributes.position.array;
   const { base, prev, links } = u;
-  const subs = 2;
-  const h = Math.min(dt, 1 / 30) / subs;
-  const grav = 7 * h * h;
+  u.acc += Math.min(dt, 0.1);
+  // 144 Hz 等非整倍数刷新率，在步长边界消除浮点舍入造成的少算一步。
+  const steps = Math.floor((u.acc + 1e-10) / NET_STEP);
+  if (!steps && u.awake > 0) return;
+  const grav = 7 * NET_STEP * NET_STEP;
   const hit = BALL_R + 0.012;
-  for (let s = 0; s < subs; s += 1) {
+  for (let step = 0; step < steps; step++) {
+    u.acc = Math.max(0, u.acc - NET_STEP);
+    for (const slot of balls) {
+      slot.contact.lerpVectors(slot.previous, slot.mesh.position, 1 - u.acc / dt);
+    }
     // 积分（带阻尼），顶圈固定在篮筐上
     for (let k = 0; k < pos.length; k += 3) {
       if (k < NET_TOP * 3) {
@@ -435,8 +449,7 @@ function updateNet(net, dt, balls, rimDy) {
       }
       // 球把网眼往外顶
       for (let bi = 0; bi < balls.length; bi += 1) {
-        const c = balls[bi];
-        if (c.y > RIM_H + 0.2 || c.y < RIM_H - NET_DEPTH - 0.2 || Math.abs(c.x) > 0.5 || Math.abs(c.z) > 0.5) continue;
+        const c = balls[bi].contact;
         for (let k = NET_TOP * 3; k < pos.length; k += 3) {
           const dx = pos[k] - c.x;
           const dy = pos[k + 1] - c.y;
@@ -453,7 +466,11 @@ function updateNet(net, dt, balls, rimDy) {
       }
     }
   }
-  if (balls.length) u.awake = 2.5;
+  if (!u.awake) {
+    pos.set(base);
+    prev.set(base);
+    u.acc = 0;
+  }
   net.geometry.attributes.position.needsUpdate = true;
 }
 
@@ -677,8 +694,17 @@ export function createWorld(canvas) {
   const textures = { regular: ballTexture('regular'), money: ballTexture('money'), deep: ballTexture('deep') };
   const ballGeo = new THREE.SphereGeometry(BALL_R, 32, 20);
   const ballMats = {};
+  // 场馆逆光勾边，暗部保留球皮和缝线。直接在原材质上着色，不增加绘制次数。
+  function ballLighting(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+      outgoingLight += 0.14 * diffuseColor.rgb
+        + vec3(0.48, 0.32, 0.18) * edge * edge * edge;
+      #include <opaque_fragment>`);
+  }
   Object.entries(textures).forEach(([k, t]) => {
     ballMats[k] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.62, metalness: 0 });
+    ballMats[k].onBeforeCompile = ballLighting;
   });
   const makeBall = (type) => new THREE.Mesh(ballGeo, ballMats[type] || ballMats.regular);
 
@@ -703,7 +729,7 @@ export function createWorld(canvas) {
     shadow.rotation.x = -Math.PI / 2;
     shadow.visible = false;
     scene.add(mesh, shadow);
-    flying.push({ mesh, shadow, active: false });
+    flying.push({ mesh, shadow, active: false, previous: new THREE.Vector3(), contact: new THREE.Vector3() });
   }
 
   // 手里的球（挂在相机上）
@@ -715,7 +741,7 @@ export function createWorld(canvas) {
   const armPose = { hp: { hw: 0.3, hh: 0.3 }, d: 0.62 };
 
   // 球架：所有球架的横杆、支腿各用一个 InstancedMesh；架上的球按类型各一个 InstancedMesh
-  // （三次绘制画完二十多个球；拿走一个球就把最后一个实例挪到它的位置、数量减一，拿走的球不再占顶点）。
+  // 只提交镜头内且没被拿走的球。换位时仍然每种材质只画一次。
   // 架上的球比手里的球远，用低一点的面数。
   const racksGroup = new THREE.Group();
   scene.add(racksGroup);
@@ -742,7 +768,8 @@ export function createWorld(canvas) {
   Object.keys(ballMats).forEach((k) => { rackBallMeshes[k] = instanced(rackBallGeo, ballMats[k], 40); });
   const rackExtras = new THREE.Group();
   racksGroup.add(rackExtras);
-  let rackBalls = []; // [spotIndex][ballIndex] => { mesh, index, matrix }
+  const batches = Object.values(rackBallMeshes);
+  let rackBalls = [];
 
   function frameFor(spot) {
     const p = spotPosition(spot);
@@ -752,16 +779,16 @@ export function createWorld(canvas) {
     return { p, f, r };
   }
 
-  function addInstance(mesh, matrix, owner = null) {
+  function addInstance(mesh, matrix) {
     if (mesh.count >= mesh.instanceMatrix.count) return -1;
     const index = mesh.count++;
     mesh.setMatrixAt(index, matrix);
-    if (owner) {
-      if (!mesh.userData.owners) mesh.userData.owners = [];
-      mesh.userData.owners[index] = owner;
-      owner.index = index;
-    }
     return index;
+  }
+
+  function rackBall(mesh, matrix) {
+    const bounds = new THREE.Sphere(new THREE.Vector3().setFromMatrixPosition(matrix), BALL_R);
+    return { mesh, matrix, bounds, taken: false, visible: false };
   }
 
   function setRacks(spots) {
@@ -797,9 +824,7 @@ export function createWorld(canvas) {
             ONE,
           );
           const matrix = new THREE.Matrix4().multiplyMatrices(group, rackMatrix);
-          const b = { mesh: rackBallMeshes[ball.type] || rackBallMeshes.regular, index: -1, matrix };
-          addInstance(b.mesh, matrix, b);
-          balls.push(b);
+          balls.push(rackBall(rackBallMeshes[ball.type] || rackBallMeshes.regular, matrix));
         });
       } else {
         // 超远球：单独的展台
@@ -813,9 +838,7 @@ export function createWorld(canvas) {
           rackQ.setFromEuler(rackE.set(Math.random() * 6, Math.random() * 6, 0)),
           ONE,
         );
-        const b = { mesh: rackBallMeshes.deep, index: -1, matrix };
-        addInstance(b.mesh, matrix, b);
-        balls.push(b);
+        balls.push(rackBall(rackBallMeshes.deep, matrix));
       }
       rackBalls.push(balls);
     });
@@ -823,29 +846,28 @@ export function createWorld(canvas) {
   }
 
   function takeRackBall(si, bi) {
-    const b = rackBalls[si] && rackBalls[si][bi];
-    if (!b || b.index < 0) return;
-    const { mesh } = b;
-    const owners = mesh.userData.owners;
-    const last = mesh.count - 1;
-    if (b.index !== last) {
-      const moved = owners[last];
-      mesh.setMatrixAt(b.index, moved.matrix);
-      owners[b.index] = moved;
-      moved.index = b.index;
-    }
-    owners[last] = null;
-    mesh.count = last;
-    b.index = -1;
-    mesh.instanceMatrix.needsUpdate = true;
+    const b = rackBalls[si]?.[bi];
+    if (b) b.taken = true;
   }
 
   function resetRackBalls() {
-    rackBalls.forEach((arr) => arr.forEach((b) => {
-      if (b.index >= 0) return;
-      addInstance(b.mesh, b.matrix, b);
-      b.mesh.instanceMatrix.needsUpdate = true;
-    }));
+    for (const rack of rackBalls) for (const b of rack) b.taken = false;
+  }
+
+  function updateRackBalls(view) {
+    let changed = false;
+    for (const rack of rackBalls) for (const b of rack) {
+      const visible = !b.taken && view.intersectsSphere(b.bounds);
+      if (b.visible === visible) continue;
+      b.visible = visible;
+      changed = true;
+    }
+    if (!changed) return;
+    for (const mesh of batches) mesh.count = 0;
+    for (const rack of rackBalls) for (const b of rack) {
+      if (b.visible) addInstance(b.mesh, b.matrix);
+    }
+    for (const mesh of batches) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
   }
 
   function setHandBall(type) {
@@ -859,12 +881,15 @@ export function createWorld(canvas) {
     slot.mesh.visible = true;
     slot.shadow.visible = true;
     slot.mesh.position.set(pos.x, pos.y, pos.z);
+    slot.previous.copy(slot.mesh.position);
+    slot.trailAcc = 0;
     slot.fade = 1;
     return slot;
   }
 
   const spinAxis = new THREE.Vector3();
   function placeFlying(slot, p, w, dt) {
+    slot.previous.copy(slot.mesh.position);
     slot.mesh.position.set(p.x, p.y, p.z);
     // 按物理里的角速度转：出手时是后旋，碰框、打板后会变
     if (w) {
@@ -942,6 +967,8 @@ export function createWorld(canvas) {
   }
 
   const netBalls = [];
+  const view = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
   function update(dt) {
     // 篮筐和篮板的颤动（约 9 Hz、迅速衰减）
     let rimDy = 0;
@@ -964,7 +991,10 @@ export function createWorld(canvas) {
         boardGroup.position.z = 0;
       }
     }
-    arena.update(dt);
+    camera.updateWorldMatrix(true, false);
+    view.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    updateRackBalls(view);
+    arena.update(dt, view);
     hoopFx.update(dt, camera, renderer, { buzzing: buzzT > 0 });
     if (buzzT > 0) {
       buzzT -= dt;
@@ -973,7 +1003,9 @@ export function createWorld(canvas) {
     }
     arms.update(dt, armPose.hp, armPose.d);
     netBalls.length = 0;
-    for (let i = 0; i < flying.length; i += 1) if (flying[i].active) netBalls.push(flying[i].mesh.position);
+    for (const slot of flying) {
+      if (slot.active && nearNet(slot.previous, slot.mesh.position)) netBalls.push(slot);
+    }
     updateNet(net, dt, netBalls, rimDy);
 
     const rate = 0.6 + flashBoost * 3;
