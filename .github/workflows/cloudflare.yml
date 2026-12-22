@@ -24,6 +24,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      # 直接推到 main 的改动也先过一遍语法检查和规则测试，坏的版本不会上线
+      - name: 语法检查和测试
+        run: npm run check && npm test
       - name: Build Worker without deploying
         run: npx --yes "wrangler@$WRANGLER_VERSION" deploy --dry-run
 

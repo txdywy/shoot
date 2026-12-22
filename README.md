@@ -10,6 +10,8 @@
 - 电脑上按住鼠标、空格或回车蓄力。用鼠标拖动瞄准，或在按住空格或回车时轻点方向键微调，长按方向键可加速移动准星。
 - 力度条到绿区时松手，越靠近中间那条亮线越准。
 - 松早了会投短，松晚了会投长。每位射手的出手节奏、出手点、弧度和稳定性都不一样，换人要重新找手感。
+- 亮“完美出手”的球一定进（43 位射手、每个点位、三档难度都有测试守着）。
+- 每轮结束的「出手节奏」把每一球画在一条带子上：触屏看力道大小，电脑看早晚，再用一句话说下一轮该改哪里。自由练习的统计栏会提示最近几球的偏向。
 
 ## 射手
 
@@ -44,7 +46,8 @@ npm i
 npm run serve      # 打开 http://localhost:8080
 npm test           # 规则和投篮物理测试
 npm run smoke      # 用无头 Chromium 在手机和电脑尺寸下各打一轮
-npm run bench      # 帧时间对比（软件渲染，只看前后相对值）
+npm run bench      # 帧时间和慢网首次加载对比（软件渲染，只看前后相对值）
+npm run preload    # 新增或删掉 js 模块后运行，更新 index.html 里的预加载清单
 ```
 
 网址加 `?dpr=1.5` 之类可以固定渲染分辨率；不加时会按帧率自动调整。
@@ -54,7 +57,7 @@ npm run bench      # 帧时间对比（软件渲染，只看前后相对值）
 已经接好 GitHub Actions 自动部署到 Cloudflare Workers（`.github/workflows/cloudflare.yml`）：
 
 - 提到 `main` 的 PR 会先跑一遍 `wrangler deploy --dry-run` 检查。
-- 推到 `main` 会部署到 https://shoot.hackx64.eu.org ，再检查 `/healthz` 返回正常。
+- 推到 `main` 会先过语法检查和规则测试，再部署到 https://shoot.hackx64.eu.org ，再检查 `/healthz` 返回正常。
 - 也可以在 Actions 里对 `main` 手动 Run workflow。
 
 Worker（`src/index.mjs`）只负责 `/healthz`，`public/` 里的游戏文件用 Workers 静态资源直接发出去（见 `wrangler.jsonc` 的 `assets`）。
@@ -67,6 +70,7 @@ Worker（`src/index.mjs`）只负责 `/healthz`，`public/` 里的游戏文件�
 ## 技术
 
 - three.js r170，放在 `public/vendor/` 里，用相对路径引入，不依赖 CDN 和 import map。
+- 模块之间引用不带版本号（`?v=`）：同一个文件写成两种地址会被下载、执行两遍。`/js/*` 都是 `no-cache`，更新后会自动取到新版。入口页预加载整张依赖图，`tests/modules.test.mjs` 会检查有没有漏。
 - 投篮用固定步长的物理：重力、空气阻力、后旋带来的马格努斯力，篮筐、篮板、地板的反弹和摩擦（会改变旋转）。
 - 球网是 16 根网绳的质点弹簧模拟，球穿过时会被撑开、甩动；碰框时篮筐和篮板会震一下。
 - 每位射手有自己的下蹲、起跳和后仰，起跳时机会让最佳出手点落在跳到最高的时候。

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Round, ROUND_SECONDS } from '../public/js/contest.js';
+import { Round, ROUND_SECONDS, buildSpots } from '../public/js/contest.js';
+import { deepPosition, stationPosition } from '../public/js/shot.js';
 import { paintResult, resultDecoration, summarizeRound } from '../public/js/result.js';
 
 test('round receipt preserves scoring, signed gap, groups, unused balls and release-order streak', () => {
@@ -49,4 +50,11 @@ test('champion, record and defeat have distinct decorative vector art; dynamic t
   assert.equal(host.dataset.mood, 'champion');
   assert.equal(nodes.get('[data-result-caption]').textContent, '<i>record</i>');
   assert.ok(!nodes.get('[data-result-art]').innerHTML.includes('<i>record</i>'));
+});
+
+test('the deep ball between spots 2 and 3 is on the right, like the corner the round starts from', () => {
+  const report = summarizeRound({ round: new Round(), seconds: ROUND_SECONDS, target: null });
+  const deep = buildSpots().map((spot, i) => ({ spot, label: report.racks[i].label })).filter(({ spot }) => spot.kind === 'deep');
+  for (const { spot, label } of deep) assert.equal(label, deepPosition(spot.side).x > 0 ? '右超远' : '左超远');
+  assert.ok(stationPosition(0).x > 0);
 });

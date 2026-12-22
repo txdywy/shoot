@@ -3,6 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    // 加载失败或太慢时给个说法，别让人对着“准备中”干等。写成老浏览器也认识的语法。
+    var bootText = '';
+    function bootFailed(message) {
+      var box = document.getElementById('loading');
+      var text = box && box.querySelector('.loading-text');
+      if (!text || box.className.indexOf('show') < 0 || (bootText && text.textContent !== bootText)) return;
+      text.textContent = bootText = message;
+      var retry = document.getElementById('bootRetry');
+      if (retry) retry.hidden = false;
+    }
+    window.addEventListener('error', function (e) {
+      if (e.filename && e.filename.indexOf(location.origin) === 0 && !window.__shoot) bootFailed('没加载成功，点一下重试。');
+    });
+    setTimeout(function () { if (!window.__shoot) bootFailed('网络有点慢，还在加载。等久了可以重试。'); }, 15000);
+  </script>
   <meta name="theme-color" content="#050a18" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -26,9 +42,43 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=29" />
+  <link rel="stylesheet" href="css/style.css?v=30" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
+  <!-- 模块预加载：npm run preload 自动生成 -->
+  <link rel="modulepreload" href="vendor/three.module.min.js" />
+  <link rel="modulepreload" href="js/arena.js" />
+  <link rel="modulepreload" href="js/arms.js" />
+  <link rel="modulepreload" href="js/audio.js" />
+  <link rel="modulepreload" href="js/celebrate.js" />
+  <link rel="modulepreload" href="js/contest.js" />
+  <link rel="modulepreload" href="js/control.js" />
+  <link rel="modulepreload" href="js/court-audio.js" />
+  <link rel="modulepreload" href="js/face-models.js" />
+  <link rel="modulepreload" href="js/fx.js" />
+  <link rel="modulepreload" href="js/hoop-fx.js" />
+  <link rel="modulepreload" href="js/jersey.js" />
+  <link rel="modulepreload" href="js/jumpshot.js" />
+  <link rel="modulepreload" href="js/media-audio.js" />
+  <link rel="modulepreload" href="js/meter.js" />
+  <link rel="modulepreload" href="js/peak-a.js" />
+  <link rel="modulepreload" href="js/peak-b.js" />
+  <link rel="modulepreload" href="js/peak-c.js" />
+  <link rel="modulepreload" href="js/peak-d.js" />
+  <link rel="modulepreload" href="js/peak-data.js" />
+  <link rel="modulepreload" href="js/peak-profile.js" />
+  <link rel="modulepreload" href="js/photo-portraits.js" />
+  <link rel="modulepreload" href="js/portraits.js" />
+  <link rel="modulepreload" href="js/report.js" />
+  <link rel="modulepreload" href="js/result.js" />
+  <link rel="modulepreload" href="js/roster-history.js" />
+  <link rel="modulepreload" href="js/scene.js" />
+  <link rel="modulepreload" href="js/selection.js" />
+  <link rel="modulepreload" href="js/shooters.js" />
+  <link rel="modulepreload" href="js/shot.js" />
+  <link rel="modulepreload" href="js/swipe.js" />
+  <link rel="modulepreload" href="js/team-marks.js" />
+  <!-- /模块预加载 -->
 </head>
 <body>
   <canvas id="gl"></canvas>
@@ -36,7 +86,8 @@
   <!-- 加载 -->
   <div id="loading" class="screen show">
     <div class="loading-ball-stage" aria-hidden="true"><img class="loading-ball-photo" src="/loader-ball.webp" width="82" height="82" alt="" decoding="async" fetchpriority="high"></div>
-    <div class="loading-text">球馆准备中…</div>
+    <div class="loading-text" role="status">球馆准备中…</div>
+    <button type="button" class="chip" id="bootRetry" onclick="location.reload()" hidden>重新加载</button>
   </div>
 
   <!-- 首页 -->
@@ -58,7 +109,7 @@
       </div>
       <div class="home-best" id="homeBest"></div>
       <div class="settings">
-        <div class="seg" id="diffSeg">
+        <div class="seg" id="diffSeg" role="group" aria-label="难度">
           <button data-diff="easy">轻松</button>
           <button data-diff="normal">标准</button>
           <button data-diff="hard">硬核</button>
@@ -84,6 +135,8 @@
         <li><b>赛制：</b>首轮 8 人，前三名进决赛，决赛按首轮分数从低到高出场。平分加赛（首轮 30 秒，决赛 60 秒）。</li>
         <li><b>触屏</b>　按住慢拖瞄准，上划蓄力，松手出球。划得越远、越快，力道越大。斜划可以调整方向，只按住不划不会出球。</li>
         <li><b>电脑</b>　按住鼠标拖动瞄准，或按住空格、回车蓄力。轻点方向键微调，长按加速。松手出球。</li>
+        <li><b>出手节奏：</b>每轮结束会画出每一球是早是晚（触屏是力道大小），再告诉你下一轮该改哪里。亮“完美出手”的球一定进。</li>
+        <li><b>跳投练习：</b>跳到最高点再出手。可以自由选点、环游世界或挑战 60 秒。</li>
         <li><b>体力：</b>比赛越往后，力度条越快、绿区越窄。每轮恢复满体力。自由练习不消耗体力。</li>
       </ul>
       <button class="btn primary" data-action="back-home">知道了</button>
@@ -130,7 +183,7 @@
     </div>
     <div class="money-wrap">
       <div class="money-player" id="moneyPlayer"></div>
-      <svg id="moneyCourt" class="money-court" viewBox="-90 -12 180 112"></svg>
+      <svg id="moneyCourt" class="money-court" viewBox="-90 -12 180 112" role="group" aria-label="花球架位置"></svg>
       <p class="hint" id="moneyHint"></p>
       <details id="moneyReferences" class="profile-references" hidden><summary>赛季与造型参考</summary><ul id="peakSourceList"></ul></details>
     </div>
@@ -151,7 +204,7 @@
         <button type="button" data-jm="clock">60 秒挑战</button>
       </div>
       <p class="jump-mode-desc" id="jumpModeDesc"></p>
-      <svg id="jumpCourt" class="money-court jump-court" viewBox="-80 -18 160 128" role="img" aria-label="跳投点位"></svg>
+      <svg id="jumpCourt" class="money-court jump-court" viewBox="-80 -18 160 128" role="group" aria-label="跳投点位"></svg>
       <p class="hint" id="jumpHint"></p>
     </div>
   </section>
@@ -249,7 +302,7 @@
     </div>
     <div class="jump-picker" id="jumpPicker" hidden>
       <div class="jump-picker-head"><b>选一个点位</b><button type="button" class="icon-btn small" id="jumpPickerClose" aria-label="关闭">✕</button></div>
-      <svg id="jumpPickerCourt" class="money-court jump-court" viewBox="-80 -18 160 128" role="img" aria-label="跳投点位"></svg>
+      <svg id="jumpPickerCourt" class="money-court jump-court" viewBox="-80 -18 160 128" role="group" aria-label="跳投点位"></svg>
     </div>
   </div>
 
@@ -286,6 +339,11 @@
       <p class="end-note" id="endNote"></p>
       <button class="btn primary result-next" data-action="end-next" id="endNext">看榜单</button>
       <dl class="round-stats" id="endLine" aria-label="本轮数据"></dl>
+      <div class="release-report" id="endReport" hidden>
+        <div class="rack-heading"><h3>出手节奏</h3><span data-report-count></span></div>
+        <svg class="report-strip" viewBox="0 0 300 50" role="img" data-report-strip></svg>
+        <p class="report-advice" data-report-advice></p>
+      </div>
       <div class="rack-heading"><h3>出手分布</h3><span id="endUnused"></span></div>
       <ul class="end-racks" id="endRacks" aria-label="各位置得分"></ul>
     </div>
@@ -301,6 +359,11 @@
       <div class="result-lineup" id="jumpEndLineup"></div>
       <p class="end-note" id="jumpEndNote"></p>
       <dl class="round-stats" id="jumpEndLine" aria-label="本次数据"></dl>
+      <div class="release-report" id="jumpEndReport" hidden>
+        <div class="rack-heading"><h3>出手节奏</h3><span data-report-count></span></div>
+        <svg class="report-strip" viewBox="0 0 300 50" role="img" data-report-strip></svg>
+        <p class="report-advice" data-report-advice></p>
+      </div>
       <div id="jumpEndCourtWrap">
         <div class="rack-heading"><h3>这次的点位命中</h3></div>
         <svg id="jumpEndCourt" class="money-court jump-court" viewBox="-80 -18 160 128" role="img" aria-label="点位命中"></svg>
@@ -317,6 +380,7 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=40"></script>
+  <script type="module" src="js/main.js?v=41" onerror="bootFailed('没加载成功，点一下重试。')"></script>
+  <script nomodule>bootFailed('这个浏览器版本太旧，打不开 3D 画面。请换用最新版浏览器。');</script>
 </body>
 </html>

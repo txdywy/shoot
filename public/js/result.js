@@ -26,7 +26,7 @@ export function summarizeRound({ round, seconds, target, previousBest = 0 }) {
   const racks = spots.map((spot, index) => {
     const hit = results.filter(shot => shot.spot === index && shot.made === true);
     return {
-      label: spot.kind === 'deep' ? (spot.side === 0 ? '左超远' : '右超远') : `${spot.station + 1}号架${spot.moneyRack ? ' · 花球' : ''}`,
+      label: spot.kind === 'deep' ? (spot.side === 0 ? '右超远' : '左超远') : `${spot.station + 1}号架${spot.moneyRack ? ' · 花球' : ''}`,
       made: hit.length, total: spot.balls.length, points: hit.reduce((total, shot) => total + shot.points, 0),
     };
   });

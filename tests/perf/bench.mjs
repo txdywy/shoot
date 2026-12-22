@@ -4,6 +4,10 @@
 // BENCH_ROOT=别的 public 目录 可以测另一份代码（CI 用它对比 main 和改动后的版本）；
 // BENCH_OUT=文件 把结果追加成 JSON 行。
 import http from 'node:http';
+import http2 from 'node:http2';
+import os from 'node:os';
+import zlib from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,7 +117,62 @@ async function bench(ctxOpts, label, { celebrate = false } = {}) {
   await ctx.close();
 }
 
+// 首次打开：HTTP/2 + Brotli + 每趟 250 毫秒、4 Mbps，接近国内手机访问境外站点。
+// 看脚本多久下载齐、一共要几趟，以及多久能看到首页（软件渲染的预热时间也在里面）。
+async function benchLoad() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shoot-tls-'));
+  const key = path.join(dir, 'key.pem');
+  const cert = path.join(dir, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+    '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const packed = new Map();
+  const h2 = http2.createSecureServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+    const url = decodeURIComponent(req.url.split('?')[0]);
+    const file = path.join(root, url === '/' ? 'index.html' : url);
+    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const type = types[path.extname(file)];
+    const headers = { 'content-type': type || 'application/octet-stream', 'cache-control': 'no-cache' };
+    if (type) {
+      headers['content-encoding'] = 'br';
+      if (!packed.has(file)) packed.set(file, zlib.brotliCompressSync(fs.readFileSync(file), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }));
+    }
+    res.writeHead(200, headers);
+    res.end(packed.get(file) || fs.readFileSync(file));
+  });
+  await new Promise((r) => h2.listen(0, '127.0.0.1', r));
+  const runs = [];
+  for (let i = 0; i < 3; i += 1) {
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], ignoreHTTPSErrors: true });
+    const page = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 250, downloadThroughput: 500000, uploadThroughput: 200000 });
+    await page.goto(`https://127.0.0.1:${h2.address().port}/?dpr=1`, { waitUntil: 'commit' });
+    await page.waitForSelector('#home.show', { timeout: 60000 });
+    runs.push(await page.evaluate(() => {
+      const scripts = performance.getEntriesByType('resource').filter((e) => /\/(js|vendor)\//.test(e.name));
+      return {
+        scriptsReadyMs: Math.round(Math.max(...scripts.map((e) => e.responseEnd))),
+        homeMs: Math.round(performance.now()),
+        scriptRequests: scripts.length,
+        scriptKB: Math.round(scripts.reduce((n, e) => n + e.encodedBodySize, 0) / 1024),
+      };
+    }));
+    await ctx.close();
+  }
+  h2.close();
+  runs.sort((a, b) => a.scriptsReadyMs - b.scriptsReadyMs);
+  const r = runs[1];
+  console.log('load', JSON.stringify(r));
+  if (process.env.BENCH_OUT) fs.appendFileSync(process.env.BENCH_OUT, `${JSON.stringify({ label: 'load', ...r })}\n`);
+}
+
 try {
+  await benchLoad();
   await bench({ ...devices['Pixel 7'] }, 'phone ');
   await bench({ viewport: { width: 1280, height: 760 } }, 'desktop');
   await bench({ ...devices['Pixel 7'] }, 'phone-fx', { celebrate: true });

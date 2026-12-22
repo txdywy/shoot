@@ -100,6 +100,16 @@ export const GRADE_TEXT = {
   veryLate: '太晚了',
 };
 
+// 触屏是用上划的力道投篮，不看按了多久：同一个判定换成力道的说法。
+export const SWIPE_TEXT = {
+  perfect: '完美出手',
+  good: '好球',
+  early: '力道小了一点',
+  late: '力道大了一点',
+  veryEarly: '力道太小',
+  veryLate: '力道太大',
+};
+
 // 正态随机
 function gauss(rng) {
   let u = 0;
@@ -230,6 +240,16 @@ export function launchReticleShot(from, arc, errors, x, y, fall) {
   const spin = backspinFor(velocity);
   spin.y = -0.35 * Math.max(-3, Math.min(3, x)); // bound spin, not direction
   return { velocity, spin };
+}
+
+// 时机完美、准星也在允许范围内才叫“完美出手”，这一球就该进。轻松难度的准星允许范围比篮筐
+// 实际能容下的偏差大，压着边放手会出现“完美出手”却弹出来。这里把完美球的偏差收到一定能进的
+// 半径里（单位和准星一样，是篮筐半径）；跳投离得近，能容下的前后偏差更小。
+export const PERFECT_REACH = 0.42;
+export const PERFECT_REACH_JUMP = 0.24;
+export function perfectAim(x, y, reach = PERFECT_REACH) {
+  const r = Math.hypot(x, y);
+  return r <= reach ? { x, y } : { x: (x / r) * reach, y: (y / r) * reach };
 }
 
 export function jumpReleaseErrors(judge, shooter, fall, rng = Math.random) {

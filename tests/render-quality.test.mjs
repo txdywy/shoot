@@ -84,3 +84,24 @@ test('skipped celebration frames keep the slow-device measurement instead of res
   }
   assert.ok(q.level < 1.5, `level stayed at ${q.level}`);
 });
+
+test('a 30 fps cap (iOS low power mode) gives sharpness back instead of leaving the picture blurry', () => {
+  const {q, changes, frames} = simulate();
+  frames(330, 1/30);
+  assert.deepEqual(changes, [1.5, 1.25, 1, 1.5]);
+  frames(900, 1/30);
+  assert.equal(q.level, 1.5, 'and it does not keep trying');
+  assert.equal(changes.length, 4);
+  // 关掉低电量模式后照常工作：流畅时能升，真的吃力时还能降
+  frames(700, 1/60);
+  assert.equal(q.level, 2);
+  frames(200, .045);
+  assert.ok(q.level < 2);
+});
+
+test('a phone that gains from lower resolution keeps the lower resolution', () => {
+  const {q, frames} = simulate();
+  while (q.level > 1) frames(41, 1/30);
+  frames(300, 1/45);
+  assert.equal(q.level, 1);
+});
