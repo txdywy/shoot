@@ -803,6 +803,21 @@ async function resultStory() {
   assert.equal(await mood('#boardResult'), 'close');
   assert.match(await page.locator('#boardResult [data-result-caption]').innerText(), /首轮成绩/);
   assert.equal(await page.locator('.board-list .winner.me').count(), 0);
+  // Bests belong to the difficulty they were shot on.
+  await page.goto(base + '?dpr=.65');
+  await page.waitForSelector('#home.show');
+  assert.match(await page.locator('#homeBest').innerText(), /轻松最佳 40 分 · 佩贾/);
+  await page.locator('#diffSeg [data-diff="hard"]').click();
+  assert.match(await page.locator('#homeBest').innerText(), /硬核难度还没有成绩/);
+  await page.locator('#home [data-action="contest"]').click();
+  await page.locator('#rosterSearch').fill('斯杜加科维奇');
+  assert.equal(await page.locator('.shooter-card[data-shooter="peja"] .shooter-best').count(), 0);
+  await page.evaluate(() => { document.querySelector('#diffSeg [data-diff="easy"]').click(); });
+  await page.locator('#rosterSearch').fill('');
+  await page.locator('#rosterSearch').fill('斯杜加科维奇');
+  assert.match(await page.locator('.shooter-card[data-shooter="peja"] .shooter-best').innerText(), /轻松最佳 40 分/);
+  assert.ok(await page.locator('#select').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await peek(page, 'records');
   await context.close();
 }
 

@@ -22,6 +22,7 @@ import { portraitMarkup } from './portraits.js';
 import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { paintReport, recentTrend } from './report.js';
+import { createRecords, DIFF_TEXT } from './records.js';
 import { sfx, unlockAudio, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
 import {
   JUMP_SPOTS, JUMP_MODES, WORLD_ROUTE, CLOCK_SECONDS, APEX_STREAK, ZONE_TEXT, ZONE_POINTS, HEAT_COLORS,
@@ -66,6 +67,8 @@ const settings = {
   bigFx: store.get('bigFx', false),
   hintSeen: store.get('hintSeenSwipe', false),
 };
+if (!DIFF_TEXT[settings.difficulty]) settings.difficulty = 'easy';
+const records = createRecords(store);
 setMusic(settings.music);
 setEffects(settings.sfx);
 
@@ -147,8 +150,10 @@ world.arms.setShooter(withPeakLook(app.shooter));
 
 // ---------- 首页 ----------
 function refreshHome() {
-  const best = store.get('best', null);
-  $('homeBest').textContent = best ? `个人最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}` : '';
+  const best = records.top(settings.difficulty);
+  const level = DIFF_TEXT[settings.difficulty];
+  $('homeBest').textContent = best ? `${level}最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}`
+    : records.any() ? `${level}难度还没有成绩` : '';
   document.querySelectorAll('#diffSeg button').forEach((b) => {
     b.classList.toggle('on', b.dataset.diff === settings.difficulty);
     b.setAttribute('aria-pressed', String(b.dataset.diff === settings.difficulty));
@@ -332,11 +337,11 @@ function renderRoster({ keepFocus = false } = {}) {
   const style = $('rosterStyle').value;
   const filtered = query.trim() || roster.era !== 'all' || champions || style !== 'all';
   const matches = rosterMatches(catalog, { era: roster.era, query, champions, style });
-  const bests = store.get('bests', {}) || {};
   const newFocusIndex = keepFocus ? grid.children.length : -1;
   grid.replaceChildren();
   grid.dataset.single = String(matches.length === 1);
   for (const s of matches.slice(0, roster.limit)) {
+    const best = records.get(settings.difficulty, 'contest', s.id);
     const r = ratings(s);
     const card = document.createElement('button');
     card.type = 'button';
@@ -355,7 +360,7 @@ function renderRoster({ keepFocus = false } = {}) {
       <div class="en">${s.nameEn}</div>
       <div class="shooter-edition"><b>${p?.season || ''}</b><span>${p?.team || s.team} · #${s.number}</span>${p ? `<small>${kitLabels[p.jersey]}</small>` : ''}</div>
       ${years ? `<div class="shooter-years">夺冠：${years}</div>` : ''}
-      ${bests[s.id] ? `<span class="shooter-best">最佳 ${bests[s.id]} 分</span>` : ''}
+      ${best ? `<span class="shooter-best">${DIFF_TEXT[settings.difficulty]}最佳 ${best} 分</span>` : ''}
       <div class="trait">${s.trait.name}</div>
       <div class="style">${s.style}</div>
       <div class="bars">
@@ -792,14 +797,6 @@ function showTieLoss(mine, ot) {
   $('boardTitle').focus({ preventScroll: true });
 }
 
-function saveBest(score) {
-  const bests = store.get('bests', {});
-  if (!bests[app.shooter.id] || score > bests[app.shooter.id]) bests[app.shooter.id] = score;
-  store.set('bests', bests);
-  const best = store.get('best', null);
-  if (!best || score > best.score) store.set('best', { score, id: app.shooter.id });
-}
-
 // ---------- 一轮比赛 ----------
 
 function newGame(kind, seconds) {
@@ -981,15 +978,11 @@ function saveJumpChart(id, chart) {
   all[id] = chart;
   store.set('jumpChart', all);
 }
-function jumpBests() {
-  const b = store.get('jumpBest', {}) || {};
-  return { world: b.world || {}, clock: b.clock || {} };
-}
 function jumpBestText(mode, id) {
-  const b = jumpBests();
-  if (mode === 'world' && b.world[id]) return `最快 ${b.world[id].toFixed(1)} 秒`;
-  if (mode === 'clock' && b.clock[id]) return `最高 ${b.clock[id]} 分`;
-  return '';
+  const best = mode === 'free' ? 0 : records.get(settings.difficulty, mode, id);
+  if (!best) return '';
+  const level = DIFF_TEXT[settings.difficulty];
+  return mode === 'world' ? `${level}最快 ${best.toFixed(1)} 秒` : `${level}最高 ${best} 分`;
 }
 
 function openJump() {
@@ -1328,7 +1321,7 @@ function showJumpEnd(g) {
   const j = g.jump;
   const s = app.shooter;
   closeJumpPicker(g);
-  const bests = jumpBests();
+  const level = DIFF_TEXT[settings.difficulty];
   let big;
   let unit = '';
   let note = '';
@@ -1337,29 +1330,27 @@ function showJumpEnd(g) {
     big = done ? j.finalTime.toFixed(1) : `${j.world.stop}`;
     unit = done ? '秒' : `/ ${WORLD_ROUTE.length} 站`;
     if (done) {
-      const prev = bests.world[s.id];
-      if (!prev || j.finalTime < prev) {
-        bests.world[s.id] = Math.round(j.finalTime * 10) / 10;
-        note = prev ? `新纪录 · 比原来快 ${(prev - j.finalTime).toFixed(1)} 秒` : `${s.nameCn}第一次环游世界成功`;
+      const prev = records.get(settings.difficulty, 'world', s.id);
+      const time = Math.round(j.finalTime * 10) / 10;
+      if (records.save(settings.difficulty, 'world', s.id, time)) {
+        note = prev ? `新纪录 · ${level}难度快了 ${(prev - time).toFixed(1)} 秒` : `${s.nameCn}第一次在${level}难度环游成功`;
       } else {
-        note = `最快 ${prev.toFixed(1)} 秒`;
+        note = `${level}最快 ${prev.toFixed(1)} 秒`;
       }
     }
   } else if (j.mode === 'clock') {
     big = String(j.score);
     unit = '分';
-    const prev = bests.clock[s.id] || 0;
-    if (j.score > prev) {
-      bests.clock[s.id] = j.score;
-      note = prev ? `新纪录 · 比原来多 ${j.score - prev} 分` : `${s.nameCn}的第一个 60 秒成绩`;
+    const prev = records.get(settings.difficulty, 'clock', s.id);
+    if (records.save(settings.difficulty, 'clock', s.id, j.score)) {
+      note = prev ? `新纪录 · ${level}难度多了 ${j.score - prev} 分` : `${s.nameCn}在${level}难度的第一个成绩`;
     } else if (prev) {
-      note = `最高 ${prev} 分`;
+      note = `${level}最高 ${prev} 分`;
     }
   } else {
     big = `${j.made}`;
     unit = `/ ${j.shots} 球`;
   }
-  store.set('jumpBest', bests);
   $('jumpEndPhase').textContent = `跳投练习 · ${JUMP_MODES[j.mode].name}`;
   $('jumpEndScore').textContent = big;
   $('jumpEndUnit').textContent = unit;
@@ -2525,7 +2516,7 @@ function finishRound(g) {
   stopCountdown(g);
   if (g.kind === 'jump') return showJumpEnd(g);
   paintReport($('endReport'), g.shotLog);
-  const previousBest = store.get('bests', {})[app.shooter.id] || 0;
+  const previousBest = records.get(settings.difficulty, 'contest', app.shooter.id);
   const summary = summarizeRound({ round: g.round, seconds: g.seconds, target: g.target, previousBest });
   const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '首轮加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛' }[g.kind];
   $('endPhase').textContent = phase;
@@ -2541,14 +2532,14 @@ function finishRound(g) {
   $('endUnused').textContent = summary.remaining ? `${summary.remaining} 球未出手` : '全部出手';
   $('endRacks').innerHTML = summary.racks.map(r => `<li class="r"><span>${r.label}</span><b>${r.points} 分</b><small>${r.made}/${r.total} 命中</small></li>`).join('');
   $('endNote').textContent = [
-    summary.record ? `${app.shooter.nameCn}${previousBest ? `新高 · 比原纪录多 ${summary.score - previousBest} 分` : '首个得分纪录'}` : '',
+    summary.record ? `${app.shooter.nameCn}${DIFF_TEXT[settings.difficulty]}难度${previousBest ? `新高 · 比原纪录多 ${summary.score - previousBest} 分` : '首个得分纪录'}` : '',
     summary.outcome,
   ].filter(Boolean).join(' · ');
   paintResult($('endResult'), summary.mood, summary.record && !previousBest ? {
     tag: '首个成绩', heading: '第一次登榜！', caption: '收好这枚贴纸。下一轮，试着超过自己。',
   } : undefined);
   $('roundLineup').innerHTML = shooterTicket(app.shooter, '本轮射手', summary.record ? 'hot' : summary.mood === 'close' ? 'miss' : 'ready');
-  if (summary.record || summary.score > 0) saveBest(summary.score);
+  records.save(settings.difficulty, 'contest', app.shooter.id, summary.score);
   app.screen = 'roundEnd';
   show('roundEnd');
   $('roundEnd').scrollTop = 0;
