@@ -959,14 +959,13 @@ try {
   await jumpStory();
   await robustStory();
 } finally {
+  for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
   await browser.close();
   server.close();
 }
 
 if (errors.length) {
-  for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
   console.error(errors.join('\n'));
   process.exit(1);
 }
-for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
 console.log('smoke ok');

@@ -191,6 +191,13 @@ for (const id of ['fxBtn', 'pauseFxBtn']) {
   });
 }
 
+$('rulesBtn').addEventListener('click', () => {
+  sfx.click();
+  app.screen = 'rules';
+  show('rules');
+  $('rules').scrollTop = 0;
+});
+
 document.addEventListener('click', (e) => { if (e.isTrusted) unlockAudio(); }, { capture: true });
 document.addEventListener('touchend', (e) => { if (e.isTrusted) unlockAudio(); }, { capture: true, passive: true });
 

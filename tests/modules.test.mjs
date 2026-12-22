@@ -24,3 +24,14 @@ test('every file under public/js is reachable from the entry', () => {
     if (name !== 'main.js') assert.ok(used.has(`js/${name}`), `${name} is never imported`);
   }
 });
+
+test('every button on the page does something', () => {
+  const main = fs.readFileSync(new URL('../public/js/main.js', import.meta.url), 'utf8');
+  for (const [tag] of html.matchAll(/<button\b[^>]*>/g)) {
+    const action = tag.match(/data-action="([^"]+)"/)?.[1];
+    const id = tag.match(/ id="([^"]+)"/)?.[1];
+    // 成组的按钮（难度、年代、玩法）由外层统一处理
+    if (/data-(diff|era|jm)=|onclick=/.test(tag)) continue;
+    assert.ok(action ? main.includes(`a === '${action}'`) : id && main.includes(`'${id}'`), `nothing handles ${tag}`);
+  }
+});
