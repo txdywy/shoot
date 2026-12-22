@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimDrag, aimCorrection, touchAimX, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight, reticleStart } from '../public/js/control.js';
-import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue, traceAimArc } from '../public/js/shot.js';
+import { aimDrag, aimCorrection, touchAimX, jumpCharge, fallFraction, hoopProjection, releasePlan, risingTimeAtPower, idealJumpHeight, reticleStart, hangForPress, shotControl } from '../public/js/control.js';
+import { G, RIM_R, RIM_H, reticleTarget, createBall, stepBall, isDecided, launchReticleShot, jumpReleaseErrors, releasePoint, spotPosition, judgeRelease, holdForValue, zoneFor, traceAimArc } from '../public/js/shot.js';
 import { SHOOTERS } from '../public/js/shooters.js';
+import { jumpShooter } from '../public/js/jumpshot.js';
 import { buildSpots } from '../public/js/contest.js';
 
 test('thumb jitter is damped symmetrically without restricting deliberate horizontal travel', () => {
@@ -67,6 +68,31 @@ test('power visits the same green band on rise and descent before expiring at la
   assert.ok(curry.sweetPower<lebron.sweetPower && lebron.sweetPower<dirk.sweetPower);
   assert.ok(curry.release<lebron.release && lebron.release<dirk.release);
   assert.ok(curry.fill<lebron.fill && lebron.fill<dirk.fill);
+});
+
+test('a mouse or key press keeps its power for a moment past the apex; a swipe plan is untouched', () => {
+  for (const base of SHOOTERS) for (const player of [base, jumpShooter(base)]) for (const difficulty of ['easy','normal','hard']) for (const stamina of [1, .2]) {
+    const ctx = { difficulty, ...shotControl(player, stamina, .5, difficulty) };
+    const zone = zoneFor(player, ctx);
+    const make = () => releasePlan(player, holdForValue(player.target, ctx.fill), player.motion.jump * ctx.jumpScale, G);
+    const swipe = make();
+    assert.equal(swipe.turn, swipe.peak);
+    const plan = hangForPress(make(), zone);
+    const name = `${player.id} ${difficulty} ${stamina}`;
+    for (const key of ['ideal','peak','land','takeoff']) assert.equal(plan[key], swipe[key], name + ' body motion');
+    assert.ok(plan.turn >= plan.peak && plan.turn < plan.land - .04, name);
+    const room = (plan.turn - plan.ideal) * 1000;
+    assert.ok(room >= Math.min(zone * .3, (plan.peak + plan.land) / 2 * 1000 - plan.ideal * 1000) - 1e-6, `${name}: ${room.toFixed(0)} ms after the best moment`);
+    // the meter climbs to the top without a jump, then fades
+    let last = -1;
+    for (let t = 0; t <= plan.turn; t += .002) { const p = jumpCharge(t, plan); assert.ok(p >= last - 1e-9 && p <= 1); last = p; }
+    assert.ok(Math.abs(jumpCharge(plan.turn, plan) - 1) < 1e-9);
+    assert.ok(jumpCharge(plan.turn + .02, plan) < 1);
+    assert.equal(fallFraction(plan.turn, plan.turn, plan.land), 0);
+    assert.ok(Math.abs(risingTimeAtPower(jumpCharge(plan.turn - .003, plan), plan) - (plan.turn - .003)) < 1e-9);
+    // inside that room a late release is judged as late, never as falling or very late
+    assert.ok(['perfect','good'].includes(judgeRelease(Math.min(plan.turn, plan.ideal + zone * .0003), player, ctx).grade), name);
+  }
 });
 
 const calm = {power:0,side:0};

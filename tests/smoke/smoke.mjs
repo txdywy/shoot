@@ -175,8 +175,10 @@ async function checkMeter(page, mobile) {
         g.holdStart = at / 1000 - (late ? (g.motion.plan.peak + g.motion.plan.land) / 2 : g.motion.plan.ideal);
       }
       const before = fx.alive;
+      const hang = g.motion.plan.turn - g.motion.plan.peak;
       send('up');
       return {
+        hang,
         fresh, shots: g.practiceShots, perfect: panel.classList.contains('perfect'),
         caption: document.getElementById('feedback').textContent,
         flash: getComputedStyle(flash).display,
@@ -193,6 +195,8 @@ async function checkMeter(page, mobile) {
     [true,2,true,'完美出手','block','none']);
   assert.ok(perfect.charge > 0 && perfect.charge <= 1);
   assert.equal(perfect.flightPerfect,true);
+  // Dirk: a key or mouse press gets extra room past the apex, a swipe keeps its own power rules.
+  assert.ok(mobile ? perfect.hang === 0 : perfect.hang > .02, `hang ${perfect.hang}`);
   assert.equal(perfect.trail,'gold');
   if (perfect.tier !== 'min') assert.ok(perfect.burst >= 12, `perfect release burst ${perfect.burst}`);
   if (process.env.SHOOT_CAPTURE_LIGHTS && mobile) {
