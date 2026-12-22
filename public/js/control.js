@@ -90,26 +90,35 @@ export function releasePlan(shooter, ideal, jump, gravity) {
   const peak = ideal + up - liftTime;
   // descent: how much slower the fall is drawn than the rise (the jump-shot mode floats longer).
   const descent = shooter.descent ?? DESCENT_SCALE;
-  return { ...jumpTiming(peak, jump, gravity), ideal, peak, liftTime, g: gravity, descent,
+  // turn: when the power stops rising and starts to fade. It is the apex for a swipe.
+  return { ...jumpTiming(peak, jump, gravity), ideal, peak, turn: peak, liftTime, g: gravity, descent,
     sweetPower: shooter.sweetPower ?? 0.82, land: peak + up * descent };
+}
+// 鼠标和空格是靠时机松手的。有的射手最佳点离最高点只有 7 毫秒，晚一帧就算下落出手，早松却有几十毫秒的余地。
+// 这里让力道在最高点多停一会儿，每个人至少有库里那样的余地（绿区半宽的六成），之后才开始回落。身体动作不变。
+const LATE_ROOM = 0.6;
+export function hangForPress(plan, zoneMs) {
+  const late = plan.ideal + LATE_ROOM * zoneMs / 2000;
+  plan.turn = Math.max(plan.peak, Math.min(late, (plan.peak + plan.land) / 2));
+  return plan;
 }
 export function idealJumpHeight(shooter, jump) {
   const u = shooter.releasePhase ?? 0.86;
   return jump * u * (2 - u);
 }
 export function jumpCharge(hold, plan) {
-  const { ideal, peak, land, sweetPower: sweet } = plan;
-  if (hold >= peak) return 1 - fallFraction(hold, peak, land);
+  const { ideal, turn, land, sweetPower: sweet } = plan;
+  if (hold >= turn) return 1 - fallFraction(hold, turn, land);
   if (hold <= ideal) return sweet * clamp(hold / ideal) ** CHARGE_EASE;
-  return sweet + (1 - sweet) * ((hold - ideal) / (peak - ideal));
+  return sweet + (1 - sweet) * ((hold - ideal) / (turn - ideal));
 }
-export function risingTimeAtPower(power, {ideal, peak, sweetPower: sweet}) {
+export function risingTimeAtPower(power, {ideal, turn, sweetPower: sweet}) {
   const p = clamp(power);
   return p <= sweet ? ideal * (p / sweet) ** (1 / CHARGE_EASE)
-    : ideal + (peak - ideal) * (p - sweet) / (1 - sweet);
+    : ideal + (turn - ideal) * (p - sweet) / (1 - sweet);
 }
-export function fallFraction(hold, peak, land) {
-  return clamp((hold - peak) / (land - peak));
+export function fallFraction(hold, turn, land) {
+  return clamp((hold - turn) / (land - turn));
 }
 
 // Start 2–5 inches below the hoop, with a subtle sideways spread. Both

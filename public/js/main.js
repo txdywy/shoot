@@ -17,7 +17,7 @@ import {
   createBall, stepBall, isDecided, STEP, GRADE_TEXT, spotPosition, RIM_H, zoneFor, traceAimArc,
   perfectAim, PERFECT_REACH, PERFECT_REACH_JUMP, SWIPE_TEXT,
 } from './shot.js';
-import { cameraPath, staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, jumpCharge, risingTimeAtPower, fallFraction, touchAimX, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js';
+import { cameraPath, staminaAt, shotControl, drawBias, cpuShooter, shotHandSign, baseEyeHeight, GRAB_SEC, MOVE_SEC, MOVE_LEAD_SEC, DESCENT_SCALE, releasePlan, idealJumpHeight, hangForPress, jumpCharge, risingTimeAtPower, fallFraction, touchAimX, aimDrag, aimCorrection, hoopProjection, reticleStart } from './control.js';
 import { portraitMarkup } from './portraits.js';
 import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
@@ -1718,7 +1718,7 @@ function layoutMeter(g) {
   const zone = zoneFor(s, ctx);
   const plan = g.motion.plan;
   const targetSec = plan.ideal;
-  const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(plan.peak, sec)), plan);
+  const toPct = (sec) => 100 * jumpCharge(Math.max(0, Math.min(plan.turn, sec)), plan);
   const lo = toPct(targetSec - zone / 2000);
   const hi = toPct(targetSec + zone / 2000);
   g.sweetLo = lo / 100;
@@ -1861,7 +1861,7 @@ function canShoot(g, at = now()) {
   return true;
 }
 
-function startHold(at = now()) {
+function startHold(at = now(), swipe = false) {
   const g = app.game;
   unlockAudio();
   if (g) syncRoundTime(g, at);
@@ -1887,6 +1887,7 @@ function startHold(at = now()) {
   g.arcPose = null;
   g.aimKeys?.clear();
   g.motion = { start: at, rel: null, plan: motionPlan(s, g.control.fill, g.control.jumpScale) };
+  if (!swipe) hangForPress(g.motion.plan, zoneFor(s, g.shotContext));
   layoutMeter(g);
   meter.dataset.phase = 'rise';
   const spot = projectReticle();
@@ -1972,13 +1973,14 @@ const touchEl = $('touch');
 touchEl.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary || e.button !== 0) return;
   const at = eventSec(e);
-  if (!startHold(at)) return;
+  const swipe = e.pointerType === 'touch' || e.pointerType === 'pen';
+  if (!startHold(at, swipe)) return;
   e.preventDefault();
   const g = app.game;
   g.pointer = e.pointerId;
   g.pointerX = e.clientX;
   g.pointerY = e.clientY;
-  if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+  if (swipe) {
     g.swipe = startSwipe(e.clientX, e.clientY, at, viewportH);
     updateSwipeGuide(g, readSwipe(g.swipe, at));
   }
@@ -2073,7 +2075,7 @@ const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 function releaseFrame(g, hold, swipe) {
   const plan = g.motion.plan;
-  const fall = swipe?.fall ?? fallFraction(hold, plan.peak, plan.land);
+  const fall = swipe?.fall ?? fallFraction(hold, plan.turn, plan.land);
   // Map displayed power on descent to its equivalent rise time. The separate
   // landing penalty then works consistently for the guide and the shot.
   const timingHold = swipe ? risingTimeAtPower(swipe.power, plan)
@@ -2723,7 +2725,7 @@ function stepGame(g, dt) {
   if (g.holding) {
     const plan = g.motion.plan;
     const hold = Math.max(0, at - g.holdStart);
-    const phase = (swipe ? swipe.fall > 0 : hold >= plan.peak) ? 'fall' : 'rise';
+    const phase = (swipe ? swipe.fall > 0 : hold >= plan.turn) ? 'fall' : 'rise';
     if (meter.dataset.phase !== phase) meter.dataset.phase = phase;
     const power = swipe?.power ?? jumpCharge(hold, plan);
     setMeterFill(100 * power);
