@@ -935,10 +935,13 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 @media (min-width: 900px) {
   .meter { right: 22%; }
+  .hud.no-dots .hud-spot { top: calc(22px + var(--safe-top)); }
 }
 @media (max-height: 520px) {
-  .hud-dots { top: calc(52px + var(--safe-top)); }
-  .hud-spot, .hud.no-dots .hud-spot { top: calc(76px + var(--safe-top)); }
+  /* 横屏手机：球点在体力条下面，别叠在一起；练习没有球点，点位名放到最上面 */
+  .hud-dots { top: calc(66px + var(--safe-top)); }
+  .hud-spot { top: calc(94px + var(--safe-top)); }
+  .hud.no-dots .hud-spot { top: calc(12px + var(--safe-top)); }
   .meter { height: 52vh; }
   .hint-bar { bottom: 70px; }
 }
@@ -1292,15 +1295,20 @@ body { touch-action: manipulation; }
 
 /* ---------- 上手热身 ---------- */
 .coach {
-  position: absolute; left: 96px; right: 10px; bottom: calc(12px + var(--safe-bottom));
-  max-width: 380px; margin-left: auto; padding: 10px 12px;
+  position: absolute; left: 50%; top: calc(74px + var(--safe-top)); transform: translateX(-50%);
+  width: min(400px, calc(100% - 24px)); padding: 9px 12px 10px;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px;
   border-radius: 15px; border: 1px solid #ffd23f80; background: #0a1328e6; pointer-events: none;
+  transition: opacity .2s;
 }
+/* 热身提示放在上方，不挡手里的球；球飞过时变淡 */
+.hud.in-flight .coach { opacity: .22; transition-duration: .09s; }
+.hud:has(.coach:not([hidden])) .hud-spot { display: none; }
 .coach[hidden] { display: none; }
-.coach-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--gold); }
+.coach-top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--gold); }
 .coach-top i { display: inline-block; width: 11px; height: 11px; margin-left: 5px; border-radius: 50%; border: 1.5px solid #ffd23f; }
 .coach-top i.on { background: var(--orange); }
-.coach p { margin: 5px 0 6px; min-height: 2.9em; font-size: 15px; line-height: 1.45; font-weight: 700; }
+.coach p { margin: 0; min-height: 2.9em; font-size: 15px; line-height: 1.45; font-weight: 700; }
 .coach button { padding: 6px 12px; min-height: 34px; border-radius: 10px; font-size: 12px; background: #ffffff1a; border: 1px solid var(--line); }
 .practice-spot-group { display: contents; }
 .home-record { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin-top: 12px; }
@@ -1310,3 +1318,4 @@ body { touch-action: manipulation; }
 #honorsBtn { min-height: 36px; padding-inline: 18px; color: #ffe6af; border-color: #a5813f; background: #3a2c1580; }
 #home .tagline { text-wrap: balance; }
 @media (prefers-reduced-motion: reduce) { .show .badge-win .badge-medal { animation: none; } }
+@media (max-height: 520px) { .coach { top: calc(8px + var(--safe-top)); } }

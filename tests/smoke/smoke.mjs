@@ -63,9 +63,9 @@ const browser = await chromium.launch({
 
 // CI 的截图附件在有些环境里下载不到：PRINT_SHOTS=1 时把关键画面缩成 JPEG 打进日志。
 const shots = [];
-async function peek(page, name) {
+async function peek(page, name, animations = 'allow') {
   if (process.env.PRINT_SHOTS !== '1') return;
-  shots.push([name, (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css' })).toString('base64')]);
+  shots.push([name, (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css', animations })).toString('base64')]);
 }
 
 // 除了专门测上手热身的那一段，都当成玩过的人
@@ -828,7 +828,7 @@ async function resultStory() {
   assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('shoot.titles')))[0]), 1);
   assert.match(await page.locator('#boardBadges').innerText(), /三分王/);
   await page.waitForTimeout(500);
-  await peek(page, 'champion');
+  await peek(page, 'champion', 'disabled');
   await page.screenshot({ path: path.join(out, 'result-champion-phone.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await page.locator('#boardResult .result-confetti').evaluate(el => getComputedStyle(el).animationName), 'none');
@@ -864,7 +864,7 @@ async function resultStory() {
   assert.match(await page.locator('#honorBests').innerText(), /40 分/);
   assert.ok(await page.locator('#honors').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.waitForTimeout(400);
-  await peek(page, 'honors');
+  await peek(page, 'honors', 'disabled');
   await page.locator('#honors').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await peek(page, 'honors-bottom');
   await page.locator('#honors [data-action="back-home"]').click();
@@ -1099,6 +1099,11 @@ async function coachStory() {
       await page.setViewportSize({ width: 667, height: 375 });
       await page.waitForFunction((y) => Math.abs(window.__shoot.app.game.camPos.y - y) > .005, upright, { timeout: 4000 });
       await page.waitForTimeout(500);
+      const apart = await page.evaluate(() => {
+        const box = (id) => document.getElementById(id).getBoundingClientRect();
+        return [box('stamina').bottom <= box('hudDots').top, box('hudDots').bottom <= box('hudSpot').top];
+      });
+      assert.deepEqual(apart, [true, true], 'stamina, ball dots and the spot name do not overlap in landscape');
       await peek(page, 'landscape-contest');
       await page.setViewportSize({ width: 320, height: 568 });
     }

@@ -1042,7 +1042,7 @@ function attachCoach(g, next) {
   g.coach = { next, ...coachStart(COARSE) };
   $('practiceBar').classList.remove('show');
   $('hintBar').classList.remove('show');
-  $('coachSkip').textContent = next === goHome ? '回到首页' : next ? '跳过，直接上场' : '不用提示了';
+  $('coachSkip').textContent = next === goHome ? '回首页' : next ? '直接上场' : '知道了';
   paintCoach(g);
   $('coach').hidden = false;
 }
