@@ -1519,6 +1519,7 @@ function setupHud() {
   $('hudTimeLabel').textContent = jump && g.jump.mode === 'world' ? '用时' : '剩余';
   $('hudScore').parentElement.querySelector('.label').textContent = practice && !clock ? '命中' : '得分';
   $('hudDots').style.display = practice ? 'none' : '';
+  $('hud').classList.toggle('no-dots', practice);
   $('practiceBar').classList.toggle('show', g.kind === 'practice');
   $('jumpBar').classList.toggle('show', jump);
   meter.classList.toggle('jump', jump);

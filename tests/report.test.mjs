@@ -35,7 +35,7 @@ test('one wild release does not swing the verdict of a steady round', () => {
 });
 
 test('three perfect balls and one that slipped are not called an early round', () => {
-  assert.doesNotMatch(shotAdvice(analyseShots([shot(0), shot(0.1), shot(-0.1), shot(-9)])), /偏早/);
+  assert.match(shotAdvice(analyseShots([shot(0), shot(0.1), shot(-0.1), shot(-9)])), /稳/);
 });
 
 test('practice only mentions a trend that repeats within the last five balls', () => {

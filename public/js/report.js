@@ -54,7 +54,7 @@ export function shotAdvice(a) {
   if (a.offTarget / n >= 0.35) return `准星常常偏${aimWord(a.aim)}了。先对准篮筐，再${a.swipe ? '上划' : '蓄力'}。`;
   if (a.bias <= -0.6) return a.swipe ? '整体力道偏小，往上多划一点点。' : '整体出手偏早，晚一点点松手。';
   if (a.bias >= 0.6) return a.swipe ? '整体力道偏大，收一点点。' : '整体出手偏晚，早一点点松手。';
-  if (a.inZone / n >= 0.8) return a.count.perfect / n >= 0.5 ? '节奏像节拍器一样稳，保持住。' : '基本都在绿区里，再往中间那条亮线靠。';
+  if (a.inZone / n >= 0.7) return a.count.perfect / n >= 0.5 ? '节奏像节拍器一样稳，保持住。' : '基本都在绿区里，再往中间那条亮线靠。';
   if (a.spread >= 1.2) return a.swipe ? '力道忽大忽小。每一球划同样的距离，会稳很多。' : '节奏忽快忽慢。跟着抬手的动作数拍子，会稳很多。';
   return '方向和力度都不错，多盯着绿区中间的亮线。';
 }

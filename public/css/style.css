@@ -345,6 +345,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   pointer-events: none;
 }
 .hud-spot:empty { display: none; }
+/* 练习没有上面那排球点，点位名往上挪，不压住端区大屏 */
+.hud.no-dots .hud-spot { top: calc(70px + var(--safe-top)); }
 .hud-spot, .hud-dots, .hud-stamina, .hud-target { transition: opacity .2s; }
 /* 抛物线顶点经过屏幕上方时给球让出视线，计时和比分保持可读。 */
 .hud.in-flight :is(.hud-spot, .hud-dots, .hud-stamina, .hud-target) {
@@ -804,7 +806,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hint-bar {
   position: absolute;
   left: 50%;
-  bottom: calc(130px + var(--safe-bottom));
+  bottom: calc(162px + var(--safe-bottom));
   transform: translateX(-50%);
   padding: 9px 16px;
   border-radius: 999px;
@@ -936,7 +938,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 @media (max-height: 520px) {
   .hud-dots { top: calc(52px + var(--safe-top)); }
-  .hud-spot { top: calc(76px + var(--safe-top)); }
+  .hud-spot, .hud.no-dots .hud-spot { top: calc(76px + var(--safe-top)); }
   .meter { height: 52vh; }
   .hint-bar { bottom: 70px; }
 }
