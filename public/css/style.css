@@ -1288,7 +1288,7 @@ body { touch-action: manipulation; }
 .honor-bests b { font-size: 16px; color: #ffe6af; font-variant-numeric: tabular-nums; }
 .honor-bests small { display: block; font-size: 10px; color: #a9b8d8; }
 .honor-bests .none { color: #6d7c9d; }
-.chip.fresh { color: #1a1300; font-weight: 800; background: var(--gold); border-color: var(--gold); }
+#honorsBtn.fresh { color: #1a1300; font-weight: 800; background: var(--gold); border-color: var(--gold); }
 
 /* ---------- 上手热身 ---------- */
 .coach {
@@ -1302,5 +1302,11 @@ body { touch-action: manipulation; }
 .coach-top i.on { background: var(--orange); }
 .coach p { margin: 5px 0 6px; min-height: 2.9em; font-size: 15px; line-height: 1.45; font-weight: 700; }
 .coach button { padding: 6px 12px; min-height: 34px; border-radius: 10px; font-size: 12px; background: #ffffff1a; border: 1px solid var(--line); }
-.practice-end { pointer-events: auto; padding: 7px 11px; font-size: 12px; border-radius: 10px; color: #e2ecff; background: rgba(5, 10, 24, 0.7); border: 1px solid var(--line); }
+.practice-spot-group { display: contents; }
+.home-record { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin-top: 12px; }
+.home-record .home-best { margin: 0; min-height: 0; }
+.home-record .home-best:empty { display: none; }
+#home .settings { margin-top: 12px; }
+#honorsBtn { min-height: 36px; padding-inline: 18px; color: #ffe6af; border-color: #a5813f; background: #3a2c1580; }
+#home .tagline { text-wrap: balance; }
 @media (prefers-reduced-motion: reduce) { .show .badge-win .badge-medal { animation: none; } }

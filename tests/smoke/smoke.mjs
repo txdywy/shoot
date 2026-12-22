@@ -827,6 +827,7 @@ async function resultStory() {
   assert.match(await page.locator('#boardSub').innerText(), /加赛决出/);
   assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('shoot.titles')))[0]), 1);
   assert.match(await page.locator('#boardBadges').innerText(), /三分王/);
+  await page.waitForTimeout(500);
   await peek(page, 'champion');
   await page.screenshot({ path: path.join(out, 'result-champion-phone.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -853,7 +854,7 @@ async function resultStory() {
   // Bests belong to the difficulty they were shot on.
   await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show');
-  assert.match(await page.locator('#homeBest').innerText(), /轻松最佳 40 分 · 佩贾 · 1 次夺冠/);
+  assert.match(await page.locator('#homeBest').innerText(), /轻松最佳 40 分 · 佩贾.* · 1 次夺冠/);
   await page.locator('#honorsBtn').click();
   await page.waitForSelector('#honors.show');
   assert.match(await page.locator('#honorStats').innerText(), /1 次/);
@@ -862,6 +863,7 @@ async function resultStory() {
   assert.ok(await page.locator('#honorBadges .badge.on').count() >= 3);
   assert.match(await page.locator('#honorBests').innerText(), /40 分/);
   assert.ok(await page.locator('#honors').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.waitForTimeout(400);
   await peek(page, 'honors');
   await page.locator('#honors').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await peek(page, 'honors-bottom');

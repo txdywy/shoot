@@ -112,7 +112,10 @@
           <button class="btn jump-btn" data-action="jump">跳投练习</button>
         </div>
       </div>
-      <div class="home-best" id="homeBest"></div>
+      <div class="home-record">
+        <div class="home-best" id="homeBest"></div>
+        <button class="chip" id="honorsBtn" type="button" data-action="honors">荣誉室</button>
+      </div>
       <div class="settings">
         <div class="seg" id="diffSeg" role="group" aria-label="难度">
           <button data-diff="easy">轻松</button>
@@ -122,7 +125,6 @@
         <button class="chip" id="musicBtn">音乐 开</button>
         <button class="chip" id="sfxBtn" type="button">投篮声 开</button>
         <button class="chip" id="fxBtn" type="button">炸裂特效 关</button>
-        <button class="chip" id="honorsBtn" type="button" data-action="honors">荣誉室</button>
         <button class="chip" id="rulesBtn">规则</button>
       </div>
       <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听声音</a> <span class="fan-note">非官方球迷游戏</span></div>
@@ -322,8 +324,10 @@
     <div class="hint-bar" id="hintBar">按住瞄准 · 向上划 · 绿区松手</div>
     <div class="practice-bar" id="practiceBar">
       <div class="practice-stats" id="practiceStats"></div>
-      <div class="practice-spots" id="practiceSpots"></div>
-      <button type="button" class="practice-end" id="practiceEndBtn">结束练习</button>
+      <div class="practice-spots">
+        <div class="practice-spot-group" id="practiceSpots"></div>
+        <button type="button" id="practiceEndBtn">结束练习</button>
+      </div>
     </div>
     <div class="coach" id="coach" hidden>
       <div class="coach-top"><b>先热身，不走表</b><span id="coachDots" aria-hidden="true"></span></div>
