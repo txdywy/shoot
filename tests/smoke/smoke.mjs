@@ -871,7 +871,7 @@ async function jumpStory() {
   await context.close();
 }
 
-// 小屏上的规则页能滑到底；倒计时没走完就结束不会再喊开始；显卡上下文丢了能暂停再恢复；
+// 小屏上的规则页能滑到底；倒计时中退出不留尾巴；显卡上下文丢了能暂停再恢复；
 // 模块下载失败时给重试按钮。
 async function robustStory() {
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
@@ -905,13 +905,10 @@ async function robustStory() {
   await page.locator('.shooter-card[data-shooter="dirk"]').click();
   await page.locator('#jumpModes [data-jm="clock"]').click();
   await page.click('#jump [data-action="jump-go"]');
-  await page.locator('#jumpEndBtn').click();
-  await page.waitForSelector('#jumpEnd.show', { timeout: 8000 });
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pause [data-action="quit"]').click();
   await page.waitForTimeout(2600);
-  assert.deepEqual(await page.evaluate(() => [window.__shoot.app.game.started, document.getElementById('countdown').textContent]), [false, '']);
-  assert.equal(await page.locator('#jumpEndReport').isVisible(), false);
-
-  await page.click('#jumpEnd [data-action="back-home"]');
+  assert.deepEqual(await page.evaluate(() => [window.__shoot.app.game, document.getElementById('countdown').textContent]), [null, '']);
   await page.click('#home [data-action="practice"]');
   await page.locator('.shooter-card[data-shooter="dirk"]').click();
   await page.waitForFunction(() => window.__shoot.app.game?.kind === 'practice');
