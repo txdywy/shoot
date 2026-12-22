@@ -284,6 +284,12 @@ export function createQuality(renderer, {
   // 从锁帧一路降到最低还是一样慢，就退回原来的清晰度，直到真的出现流畅的一段再重新判断。
   let descent = null;
   let capped = false;
+  // 锁帧时偶尔也会掉几帧。连着几段都更慢才算真的吃力，偶尔一段不动清晰度；
+  // proven 记住锁帧下证明过没问题的清晰度，万一降下去了，稳一阵就退回来（一次比一次等得久）。
+  let proven = 0;
+  let rough = 0;
+  let calm = 0;
+  let calmNeed = 6;
   renderer.setPixelRatio(level);
 
   function resetWindow() {
@@ -318,18 +324,41 @@ export function createQuality(renderer, {
       smooth = avg < 1 / 57 ? smooth + 1 : 0;
       let next = level;
       const locked = avg > 0.032 && avg < 0.0345;
-      if (avg < 1 / 48) descent = null;
-      if (capped && !locked) capped = false;
-      if (capped) return;
+      const restore = (to) => {
+        capped = true;
+        proven = to;
+        slow = rough = calm = 0;
+        descent = null;
+        if (level === to) return;
+        level = to;
+        renderer.setPixelRatio(level);
+      };
+      if (avg < 1 / 48) {
+        descent = null;
+        capped = false;
+        proven = rough = calm = 0;
+        calmNeed = 6;
+      }
+      if (capped) {
+        rough = locked ? 0 : rough + 1;
+        if (rough < 3) return;
+        capped = false;
+        rough = 0;
+      }
       if (descent && level === min) {
-        const from = descent.level;
         const useless = locked && avg > descent.avg * 0.94;
+        const from = Math.max(descent.level, proven);
         descent = null;
         if (useless) {
-          capped = true;
-          slow = 0;
-          level = from;
-          renderer.setPixelRatio(level);
+          restore(from);
+          return;
+        }
+      }
+      if (proven > level) {
+        calm = locked ? calm + 1 : 0;
+        if (calm >= calmNeed) {
+          calmNeed = Math.min(96, calmNeed * 2);
+          restore(proven);
           return;
         }
       }

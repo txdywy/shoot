@@ -476,16 +476,16 @@ function syncMusic() {
 // ---------- 投篮声 ----------
 const samples = new Map(); // 名字 → { buffer, start }
 const lastHit = new Map();
-let loading = false;
+let loading = null; // 正在下载时是那一次的 Promise
 
 // 第一次点屏幕之后再下载（共约 70 KB），解码不占主线程；失败了下次点击再试
-async function loadSamples() {
-  if (loading || !ctx || !effectsOn) return;
+function loadSamples() {
+  if (loading) return loading;
+  if (!ctx || !effectsOn) return Promise.resolve();
   const missing = Object.entries(FILES).filter(([name]) => !samples.has(name));
-  if (!missing.length) return;
-  loading = true;
+  if (!missing.length) return Promise.resolve();
   const audio = ctx;
-  await Promise.all(missing.map(async ([name, file]) => {
+  loading = Promise.all(missing.map(async ([name, file]) => {
     try {
       const response = await fetch(new URL('../audio/' + file, import.meta.url));
       if (!response.ok) return;
@@ -498,8 +498,8 @@ async function loadSamples() {
     } catch {
       // 少一种声音不影响投篮和音乐
     }
-  }));
-  loading = false;
+  })).then(() => { loading = null; });
+  return loading;
 }
 
 function playSample(key, { speed, gain, rate = 1 }) {
@@ -609,6 +609,13 @@ const synthSfx = {
 export const sfx = Object.fromEntries(Object.entries(synthSfx).map(([key, fn]) => [key, (...args) => (
   LIVE_SFX.has(key) && effectsOn ? (engine === 'media' ? nativeAudio().play(key, args[0]) : fn(...args)) : undefined
 )]));
+
+// 打开投篮声时试听一下刷网。这时声音文件可能还没下载，等它好了再响。
+export function previewShot() {
+  const recovery = unlockAudio();
+  if (engine === 'media') return sfx.swish(); // iPhone 要在点击里直接播
+  return Promise.resolve(recovery).then(loadSamples).then(() => { sfx.swish(); });
+}
 
 export function vibrate(ms) {
   try {

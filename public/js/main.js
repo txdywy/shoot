@@ -23,7 +23,7 @@ import { photoPortraitReferences, preloadPortraitReactions } from './photo-portr
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { paintReport, recentTrend } from './report.js';
 import { createRecords, DIFF_TEXT } from './records.js';
-import { sfx, unlockAudio, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
+import { sfx, unlockAudio, previewShot, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
 import {
   JUMP_SPOTS, JUMP_MODES, WORLD_ROUTE, CLOCK_SECONDS, APEX_STREAK, ZONE_TEXT, ZONE_POINTS, HEAT_COLORS,
   jumpShooter, jumpSpot, hangTime, clockPoints, nextClockSpot, addChart, heatLevel, advanceWorld, courtSvg,
@@ -114,6 +114,20 @@ function resize() {
   meterRect = null;
   scoreRect = null;
   focalY = h / (2 * Math.tan(camera.fov * Math.PI / 360));
+  reseat(app.game);
+}
+// 转屏后视野变了，站着的眼睛高度要跟着换，不然出手点会偏高或偏低几厘米
+function reseat(g) {
+  if (!g || g.holding) return;
+  const spot = g.kind === 'jump' ? jumpSpot(g.jump.spotId) : g.kind === 'practice' ? practiceSpotObj(g) : g.round.currentSpot;
+  if (!spot || !g.camPos) return;
+  if (g.camT < 1 && g.camTo) g.camTo = eyeFor(spot);
+  else g.camPos = eyeFor(spot);
+  // 暂停时不画新帧，改尺寸又会清空画布：补画一张，面板后面不会变黑
+  if (g.paused) {
+    placeCamera(g.camPos);
+    world.render();
+  }
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
@@ -198,11 +212,7 @@ for (const id of ['sfxBtn', 'pauseSfxBtn']) {
     settings.sfx = !settings.sfx;
     store.set('sfx', settings.sfx);
     setEffects(settings.sfx);
-    if (settings.sfx) {
-      // 打开就响一声刷网，马上知道音量合不合适
-      unlockAudio();
-      sfx.swish();
-    }
+    if (settings.sfx) previewShot(); // 打开就响一声刷网，马上知道音量合不合适
     refreshHome();
   });
 }
@@ -1407,6 +1417,7 @@ function startCountdown(g) {
 // 倒计时没走完就结束或离开：停掉计时器，别在结算页背后再喊一次“开始”
 function stopCountdown(g) {
   clearInterval(g?.cdTimer);
+  stopResumeCount(g);
   $('countdown').innerHTML = '';
 }
 
@@ -1436,20 +1447,66 @@ function restartRound() {
 
 function pause() {
   const g = app.game;
-  if (!g || g.finished || g.paused) return;
+  if (!g || g.finished) return;
+  if (g.paused) {
+    // 正在倒数准备继续时又按了暂停：回到暂停页，时间仍然停着
+    if (g.resumeTimer) {
+      stopResumeCount(g);
+      showPause();
+    }
+    return;
+  }
   syncRoundTime(g, now());
   g.paused = true;
   g.pausedAt = now();
   cancelHold(g);
   clearMeter();
   clearCelebration();
+  showPause();
+}
+
+function showPause() {
   show('pause');
   $('pause').querySelector('button').focus({preventScroll: true});
 }
 
+// 走表的比赛暂停回来先数三下再走表，不会一点“继续”就丢掉两三秒。练习不计时，马上接着投。
+const RESUME_BEAT_MS = 550;
+function timed(g) {
+  if (!g.started || g.over) return false;
+  if (g.kind === 'practice') return false;
+  if (g.kind === 'jump') return g.jump.mode !== 'free' && !g.jump.done;
+  return !g.round.allTaken;
+}
+function stopResumeCount(g) {
+  if (!g?.resumeTimer) return;
+  clearInterval(g.resumeTimer);
+  g.resumeTimer = null;
+  $('countdown').innerHTML = '';
+}
+
 function resume() {
   const g = app.game;
-  if (!g || !g.paused || g.finished) return;
+  if (!g || !g.paused || g.finished || g.resumeTimer) return;
+  if (!timed(g)) return resumeNow(g);
+  show(null);
+  if ($('pause').contains(document.activeElement)) document.activeElement.blur();
+  world.render();
+  let n = 3;
+  const el = $('countdown');
+  el.innerHTML = `<span>${n}</span>`;
+  g.resumeTimer = setInterval(() => {
+    n -= 1;
+    if (n > 0) {
+      el.innerHTML = `<span>${n}</span>`;
+      return;
+    }
+    stopResumeCount(g);
+    if (app.game === g) resumeNow(g);
+  }, RESUME_BEAT_MS);
+}
+
+function resumeNow(g) {
   const t = now();
   const gap = Math.max(0, t - g.pausedAt);
   if (Number.isFinite(g.readyAt)) g.readyAt += gap;
@@ -2026,7 +2083,7 @@ window.addEventListener('keydown', (e) => {
   const g = app.game;
   if (!g || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
-    if (!e.repeat && app.screen === 'play' && !g.finished) g.paused ? resume() : pause();
+    if (!e.repeat && app.screen === 'play' && !g.finished) g.paused && !g.resumeTimer ? resume() : pause();
     return;
   }
   if (app.screen !== 'play' || g.paused || g.finished || interactive(e.target)) return;
@@ -2218,6 +2275,7 @@ function settleTimeout(g, at) {
   // A ball whose charge expired first is a miss; after the game buzzer it is unattempted.
   syncRoundTime(g, deadline);
   if (!g.holding || g.over) return true;
+  g.shotLog.push({ timeout: true, swipe: !!g.swipe, made: false });
   cancelHold(g);
   world.handBall.visible = false;
   world.arms.hide();

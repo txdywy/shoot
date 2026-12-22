@@ -15,7 +15,9 @@
       if (retry) retry.hidden = false;
     }
     window.addEventListener('error', function (e) {
-      if (e.filename && e.filename.indexOf(location.origin) === 0 && !window.__shoot) bootFailed('没加载成功，点一下重试。');
+      if (!e.filename || e.filename.indexOf(location.origin) !== 0 || window.__shoot) return;
+      // 认识模块但不认识新语法的老浏览器：重试没用，要说清楚
+      bootFailed(/SyntaxError/.test(e.message || '') ? '这个浏览器版本太旧，打不开。请换用最新版浏览器，或者重试一次。' : '没加载成功，点一下重试。');
     });
     setTimeout(function () { if (!window.__shoot) bootFailed('网络有点慢，还在加载。等久了可以重试。'); }, 15000);
   </script>
