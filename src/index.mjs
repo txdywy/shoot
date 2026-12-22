@@ -1,6 +1,6 @@
 // Cloudflare Static Assets serves a full 200 even for Range. Safari needs
 // a 206 byte slice to initialize and seek its native audio media elements.
-const AUDIO = /^\/audio\/(?:arena-(?:loop|fx)|speaker-check|court-(?:board|floor|rim|net))-v[0-9]+\.mp3$/;
+const AUDIO = /^\/audio\/(?:arena-(?:loop|fx)|speaker-check|court-(?:board|floor|rim|net)(?:-soft)?)-v[0-9]+\.mp3$/;
 const MAX_MEDIA_BYTES = 256 * 1024;
 
 function parseRange(value, size) {

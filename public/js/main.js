@@ -22,7 +22,7 @@ import { portraitMarkup } from './portraits.js';
 import { photoPortraitReferences, preloadPortraitReactions } from './photo-portraits.js';
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { paintReport, recentTrend } from './report.js';
-import { sfx, unlockAudio, setMusic, setMusicMode, vibrate } from './audio.js';
+import { sfx, unlockAudio, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
 import {
   JUMP_SPOTS, JUMP_MODES, WORLD_ROUTE, CLOCK_SECONDS, APEX_STREAK, ZONE_TEXT, ZONE_POINTS, HEAT_COLORS,
   jumpShooter, jumpSpot, hangTime, clockPoints, nextClockSpot, addChart, heatLevel, advanceWorld, courtSvg,
@@ -61,11 +61,13 @@ if (store.get('bigFxDefault', null) !== 'off') {
 const settings = {
   difficulty: store.get('difficulty', 'easy'),
   music: store.get('music', true),
+  sfx: store.get('sfx', true),
   // 炸裂进球特效（大字标题、光芒、礼花、金币、彩蛋），默认关；关着时只留篮筐一圈小光和分数
   bigFx: store.get('bigFx', false),
   hintSeen: store.get('hintSeenSwipe', false),
 };
 setMusic(settings.music);
+setEffects(settings.sfx);
 
 // ---------- 3D ----------
 const canvas = $('gl');
@@ -156,6 +158,11 @@ function refreshHome() {
     button.textContent = settings.music ? '音乐 开' : '音乐 关';
     button.setAttribute('aria-pressed', String(settings.music));
   }
+  for (const id of ['sfxBtn', 'pauseSfxBtn']) {
+    const button = $(id);
+    button.textContent = settings.sfx ? '投篮声 开' : '投篮声 关';
+    button.setAttribute('aria-pressed', String(settings.sfx));
+  }
   for (const id of ['fxBtn', 'pauseFxBtn']) {
     const button = $(id);
     button.textContent = settings.bigFx ? '炸裂特效 开' : '炸裂特效 关';
@@ -177,6 +184,20 @@ for (const id of ['musicBtn', 'pauseMusicBtn']) {
     store.set('music', settings.music);
     setMusic(settings.music);
     if (settings.music) unlockAudio();
+    refreshHome();
+  });
+}
+
+for (const id of ['sfxBtn', 'pauseSfxBtn']) {
+  $(id).addEventListener('click', () => {
+    settings.sfx = !settings.sfx;
+    store.set('sfx', settings.sfx);
+    setEffects(settings.sfx);
+    if (settings.sfx) {
+      // 打开就响一声刷网，马上知道音量合不合适
+      unlockAudio();
+      sfx.swish();
+    }
     refreshHome();
   });
 }
@@ -2481,7 +2502,7 @@ function handleEvents(g, f) {
       sfx.board(e.speed);
       world.hitBoard(e.speed);
     } else if (e.type === 'net') {
-      sfx.swish();
+      sfx.swish(!f.phys.touchedRim);
       world.kickNet(Math.min(2.4, e.speed * 0.35), f.phys.v.x * 0.45, f.phys.v.z * 0.45);
     } else if (e.type === 'floor') {
       sfx.bounce(e.speed);

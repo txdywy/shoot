@@ -1,14 +1,21 @@
 // Fixed-source court sounds avoid relying on seeks inside a shared effects sprite.
-const FILES = Object.freeze({
-  board: 'court-board-v1.mp3',
-  bounce: 'court-floor-v1.mp3',
-  rim: 'court-rim-v1.mp3',
-  swish: 'court-net-v1.mp3',
+// 文件由 scripts/make-sounds.mjs 生成；网页音频引擎（audio.js）也用同一批。
+export const FILES = Object.freeze({
+  board: 'court-board-v2.mp3',
+  bounce: 'court-floor-v2.mp3',
+  bounceSoft: 'court-floor-soft-v2.mp3',
+  rim: 'court-rim-v2.mp3',
+  rimSoft: 'court-rim-soft-v2.mp3',
+  swish: 'court-net-v2.mp3',
 });
+// 撞得轻就换轻的那份：iOS 不让网页调单个声音的音量
+const SOFT_BELOW = Object.freeze({ rim: 2.6, bounce: 5 });
+export const clipFor = (key, speed = Infinity) => (speed < SOFT_BELOW[key] ? key + 'Soft' : key);
 const PRIME_TIME = 0.035;
 const AUDIBLE_TIME = 0.15; // Assets have 120 ms of quiet leading PCM for trusted prewarm.
-// Cue the rim just before its attack while idle, not on the impact frame.
-const RIM_CUE = 0.105;
+// Cue every clip just before its attack while idle, not on the impact frame,
+// so a warm impact skips the quiet lead-in instead of sounding 0.1 s late.
+const CUE = 0.105;
 const START_TIMEOUT = 1800;
 const COOLDOWN = 65;
 const PRIME_RETRY = 500;
@@ -18,6 +25,7 @@ export function createCourtAudio({
   urlFor = (file) => new URL('../audio/' + file, import.meta.url).href,
 } = {}) {
   const clips = new Map();
+  const lastRequest = new Map();
   let initialized = false;
   let active = true;
 
@@ -30,9 +38,9 @@ export function createCourtAudio({
     job?.resolve({ audible: false, fallback });
   }
 
-  function cueRim(clip) {
-    if (!active || !clip.primed || !clip.cue || !clip.audio.paused) return;
-    try { clip.audio.currentTime = clip.cue; } catch { /* cold start keeps its silent primer */ }
+  function cueUp(clip) {
+    if (!active || !clip.primed || !clip.audio.paused) return;
+    try { clip.audio.currentTime = CUE; } catch { /* cold start keeps its silent primer */ }
   }
 
   function progress(clip, finished = false) {
@@ -47,7 +55,7 @@ export function createCourtAudio({
     clip.primed = true;
     if (job.prime) {
       cancel(clip, 'ready');
-      cueRim(clip);
+      cueUp(clip);
       return;
     }
     if (clip.state !== 'playing') {
@@ -65,7 +73,7 @@ export function createCourtAudio({
     for (const [key, file] of Object.entries(FILES)) {
       try {
         const audio = makeAudio();
-        const clip = { audio, cue: key === 'rim' ? RIM_CUE : 0, primed: false, state: 'idle', lastAudible: null, lastRequest: -Infinity, lastPrime: -Infinity, job: null };
+        const clip = { audio, primed: false, state: 'idle', lastAudible: null, lastPrime: -Infinity, job: null };
         clips.set(key, clip);
         audio.preload = 'auto';
         audio.playsInline = true;
@@ -80,7 +88,7 @@ export function createCourtAudio({
           if (!audio.ended) return;
           progress(clip, true);
           cancel(clip);
-          cueRim(clip);
+          cueUp(clip);
         });
         audio.addEventListener('pause', () => {
           if (!clip.job || !audio.paused) return;
@@ -113,8 +121,8 @@ export function createCourtAudio({
     const result = new Promise((resolve) => { job.resolve = resolve; });
     clip.job = job;
     clip.state = prime ? 'warming' : 'loading';
-    const start = !prime && clip.primed && audio.readyState >= 2 ? clip.cue : 0;
-    // No synchronous seek on the usual warm rim impact. If a browser
+    const start = !prime && clip.primed && audio.readyState >= 2 ? CUE : 0;
+    // No synchronous seek on the usual warm impact. If a browser
     // discarded the buffered data, retain the established cold path.
     if (Math.abs(audio.currentTime - start) > 0.004) {
       try { audio.currentTime = start; } catch { /* unopened media begins at zero */ }
@@ -161,14 +169,14 @@ export function createCourtAudio({
         }
       }
     },
-    play(key) {
+    play(key, speed) {
       if (!active) return Promise.resolve({ audible: false, fallback: false });
       init();
-      const clip = clips.get(key);
+      const clip = clips.get(clipFor(key, speed));
       if (!clip) return Promise.resolve({ audible: false, fallback: true });
       const now = Date.now();
-      if (now - clip.lastRequest < COOLDOWN) return Promise.resolve({ audible: false, fallback: false });
-      clip.lastRequest = now;
+      if (now - (lastRequest.get(key) ?? -Infinity) < COOLDOWN) return Promise.resolve({ audible: false, fallback: false });
+      lastRequest.set(key, now);
       return run(clip, false);
     },
     active() {

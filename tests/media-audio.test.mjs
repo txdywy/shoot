@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createMediaAudio, prefersMediaAudio } from '../public/js/media-audio.js';
 import { createCourtAudio } from '../public/js/court-audio.js';
 
-function fixture({ standalone = false } = {}) {
+function fixture({ standalone = false, effectsEnabled = true } = {}) {
   const nodes = [];
   const page = { hidden: false };
   const writes = [];
@@ -30,7 +30,7 @@ function fixture({ standalone = false } = {}) {
   }
   const makeAudio = () => new AudioElement();
   const courtAudio = standalone ? createCourtAudio({ makeAudio, urlFor: (file) => '/audio/' + file }) : null;
-  const audio = createMediaAudio({ makeAudio, nav, page, musicURL: '/music.mp3', fxURL: '/fx.mp3', courtAudio });
+  const audio = createMediaAudio({ makeAudio, nav, page, musicURL: '/music.mp3', fxURL: '/fx.mp3', effectsEnabled, courtAudio });
   return { audio, nodes, page, nav, writes };
 }
 
@@ -220,13 +220,14 @@ test('a play request marked unpaused but unbuffered still waits for real playbac
   f.audio.setSound(false);
 });
 
-async function startedCourt() {
-  const f = fixture({ standalone: true });
-  f.audio.setMusic(false);
+async function startedCourt({ effectsEnabled = true } = {}) {
+  const f = fixture({ standalone: true, effectsEnabled });
+  f.audio.setMusic(!effectsEnabled);
   const primed = f.audio.unlock();
-  const [, sprite, ...clips] = f.nodes;
-  assert.equal(clips.length, 4);
-  sprite.requests[0].allow();
+  const sprite = effectsEnabled ? f.nodes[1] : null;
+  const clips = f.nodes.slice(effectsEnabled ? 2 : 1);
+  assert.equal(clips.length, 6);
+  (sprite || f.nodes[0]).requests[0].allow();
   await primed;
   for (const clip of clips) {
     assert.equal(clip.requests[0].at, 0);
@@ -240,18 +241,19 @@ async function startedCourt() {
 
 test('fixed files start at prepared cues, play board/floor/rim/net concurrently, and prove media time past silence', async () => {
   const { f, sprite, clips } = await startedCourt();
-  assert.deepEqual(clips.map((clip) => clip.src), ['board', 'floor', 'rim', 'net'].map((name) => '/audio/court-' + name + '-v1.mp3'));
+  assert.deepEqual(clips.map((clip) => clip.src), ['board', 'floor', 'floor-soft', 'rim', 'rim-soft', 'net'].map((name) => '/audio/court-' + name + '-v2.mp3'));
   const keys = ['board', 'bounce', 'rim', 'swish'];
   const plays = keys.map((key) => f.audio.play(key));
-  for (const [i, clip] of clips.entries()) {
-    assert.equal(clip.requests[1].at, i === 2 ? 0.105 : 0);
+  const used = [0, 1, 3, 5].map((i) => clips[i]);
+  for (const clip of used) {
+    assert.equal(clip.requests[1].at, 0.105, 'a warm clip skips its quiet lead-in');
     clip.requests[1].allow();
-    progress(clip, i === 2 ? 0.13 : 0.1);
+    progress(clip, 0.13);
     assert.equal(clip.paused, false);
   }
   assert.ok(keys.every((key) => f.audio.status().court[key].state === 'loading'));
   assert.equal(await f.audio.play('cheer'), false);
-  for (const clip of clips) progress(clip, 0.17);
+  for (const clip of used) progress(clip, 0.17);
   assert.deepEqual(await Promise.all(plays), [true, true, true, true]);
   assert.ok(keys.every((key) => f.audio.status().court[key].lastAudible));
   assert.equal(sprite.requests.length, 1, 'no duplicate sprite fallback');
@@ -276,12 +278,12 @@ test('denied fixed-source cue stops the clip before one sprite fallback', async 
 test('muting or hiding a pending standalone cue cannot trigger fallback', async () => {
   const { f, sprite, clips } = await startedCourt();
   const rim = f.audio.play('rim');
-  clips[2].requests[1].allow();
-  progress(clips[2], 0.06);
+  clips[3].requests[1].allow();
+  progress(clips[3], 0.06);
   f.page.hidden = true;
   f.audio.visibilityChanged();
   assert.equal(await rim, false);
-  assert.ok(clips[2].paused);
+  assert.ok(clips[3].paused);
   assert.equal(sprite.requests.length, 1);
 });
 
@@ -397,7 +399,7 @@ test('music-only mode creates no effects elements and plays through gameplay ges
     pause() { this.paused = true; this.dispatchEvent(new Event('pause')); }
   }
   const music = createMediaAudio({
-    effectsEnabled:false, musicURL:'/music.mp3', fxURL:'/never-load.mp3',
+    effectsEnabled:false, courtAudio:null, musicURL:'/music.mp3', fxURL:'/never-load.mp3',
     makeAudio:() => { const node=new Track(); nodes.push(node); return node; },
     page:{hidden:false},
   });
@@ -422,4 +424,40 @@ test('music-only mode creates no effects elements and plays through gameplay ges
   music.setMusic(true);
   assert.equal(nodes[0].currentTime, 5.24);
   assert.equal(nodes[0].plays, 2);
+});
+
+test('shot sounds work without the old sprite, pick soft or hard by speed, and switch off apart from the music', async () => {
+  const { f, clips } = await startedCourt({ effectsEnabled: false });
+  assert.ok(!f.nodes.some((node) => node.src === '/fx.mp3'), 'the retired sprite is never created');
+  const [, floor, floorSoft, rim, rimSoft] = clips;
+  f.audio.play('rim', 5);
+  f.audio.play('bounce', 3);
+  assert.equal(rim.requests.length, 2);
+  assert.equal(floorSoft.requests.length, 2);
+  f.audio.play('rim', 1);
+  assert.equal(rimSoft.requests.length, 1, 'soft and hard rim share one cooldown');
+  assert.equal(floor.requests.length, 1);
+  assert.equal(await f.audio.play('cheer'), false);
+
+  f.audio.setEffects(false);
+  assert.ok(clips.every((clip) => clip.paused));
+  assert.equal(await f.audio.play('swish'), false);
+  assert.equal(f.audio.status().effects, 'disabled');
+  assert.equal(f.nodes.find((node) => node.src === '/music.mp3').paused, false, 'music keeps playing');
+  f.audio.setEffects(true);
+  assert.equal(f.audio.status().effects, 'ready');
+  f.audio.play('swish');
+  assert.equal(clips[5].requests.length, 2);
+  f.audio.setSound(false);
+});
+
+test('shot sounds unlock on the first gesture even when music is off', async () => {
+  const f = fixture({ standalone: true, effectsEnabled: false });
+  f.audio.setMusic(false);
+  f.audio.unlock();
+  const [music, ...clips] = f.nodes;
+  assert.equal(music.requests.length, 0);
+  assert.equal(clips.length, 6);
+  assert.ok(clips.every((clip) => clip.requests.length === 1));
+  f.audio.setSound(false);
 });
