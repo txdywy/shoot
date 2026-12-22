@@ -1,8 +1,8 @@
 // 3D 场景：全明星风格的球馆、半场地板、篮架、篮网、球架和篮球
 import * as THREE from '../vendor/three.module.min.js';
-import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js?v=2';
-import { createArms } from './arms.js?v=3';
-import { createHoopFx } from './hoop-fx.js?v=3';
+import { boxByMaterial, buildArena, mergeChildren, shotClock } from './arena.js';
+import { createArms } from './arms.js';
+import { createHoopFx } from './hoop-fx.js';
 import {
   RIM_H, RIM_R, RIM_TUBE, BALL_R, BOARD_Z, BOARD, THREE_R, CORNER_X, BASELINE_Z,
   spotPosition,
@@ -280,6 +280,10 @@ export function createQuality(renderer, {
   // buffer and costs a visible hitch, so a phone hovering at the edge must
   // not bounce between two sharpness levels every few seconds.
   const strikes = new Map();
+  // iOS 低电量模式等会把刷新锁在 30 帧：帧时间稳在 33 毫秒，降清晰度一点用都没有，只会变糊。
+  // 从锁帧一路降到最低还是一样慢，就退回原来的清晰度，直到真的出现流畅的一段再重新判断。
+  let descent = null;
+  let capped = false;
   renderer.setPixelRatio(level);
 
   function resetWindow() {
@@ -313,9 +317,28 @@ export function createQuality(renderer, {
       slow = avg > 1 / 48 ? slow + 1 : 0;
       smooth = avg < 1 / 57 ? smooth + 1 : 0;
       let next = level;
+      const locked = avg > 0.032 && avg < 0.0345;
+      if (avg < 1 / 48) descent = null;
+      if (capped && !locked) capped = false;
+      if (capped) return;
+      if (descent && level === min) {
+        const from = descent.level;
+        const useless = locked && avg > descent.avg * 0.94;
+        descent = null;
+        if (useless) {
+          capped = true;
+          slow = 0;
+          level = from;
+          renderer.setPixelRatio(level);
+          return;
+        }
+      }
       if (slow >= 2 || avg > 1 / 30) {
         next = Math.max(min, Math.round((level - 0.25) * 100) / 100);
-        if (next !== level) strikes.set(level, (strikes.get(level) || 0) + 1);
+        if (next !== level) {
+          if (locked && !descent) descent = { level, avg };
+          strikes.set(level, (strikes.get(level) || 0) + 1);
+        }
       } else {
         const up = Math.min(cap, Math.round((level + 0.25) * 100) / 100);
         const need = 4 * 2 ** Math.min(4, Math.max(0, (strikes.get(up) || 0) - 1));

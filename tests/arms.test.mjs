@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../public/vendor/three.module.min.js';
 import { createArms } from '../public/js/arms.js';
+import { crowdHead } from '../public/js/arena.js';
 
 const shooter = {
   team: 'TEST',
@@ -103,5 +104,20 @@ test('missing handedness retains the explicit right-handed pose', () => {
   for (const side of ['left', 'right']) for (let i = 0; i < 4; i += 1) {
     near(fallback[side][i].position, right[side][i].position);
     assert.ok(fallback[side][i].quaternion.equals(right[side][i].quaternion));
+  }
+});
+
+test('crowd heads are round on top, face outwards and cost 15 triangles', () => {
+  const g = crowdHead();
+  const p = g.attributes.position;
+  const n = g.attributes.normal;
+  assert.equal(g.index.count / 3, 15);
+  const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [ia, ib, ic] = [0, 1, 2].map((k) => g.index.getX(i + k));
+    a.fromBufferAttribute(p, ia); b.fromBufferAttribute(p, ib); c.fromBufferAttribute(p, ic);
+    const face = b.clone().sub(a).cross(c.clone().sub(a));
+    const out = new THREE.Vector3().fromBufferAttribute(n, ia).add(new THREE.Vector3().fromBufferAttribute(n, ib)).add(new THREE.Vector3().fromBufferAttribute(n, ic));
+    assert.ok(face.length() > 1e-6 && face.dot(out) > 0, `triangle ${i / 3} faces outwards`);
   }
 });

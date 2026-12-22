@@ -360,7 +360,13 @@ function crowdMaterial(color, uniforms, twoTone = false) {
       // 身体和头合成一个网格：头部顶点（aHead=1）用每个人自己的肤色 aSkin，身体用衣服颜色
       vs = vs
         .replace('#include <common>', '#include <common>\nattribute float aHead;\nattribute vec3 aSkin;')
-        .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor.xyz = mix(vColor.xyz, aSkin, aHead);\n#endif');
+        .replace('#include <color_vertex>', `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          // aHead：0 衣服，1 脸，2 头发。大约五分之一的人戴和球衣同色的帽子
+          float who = fract(instanceMatrix[3].x * 3.17 + instanceMatrix[3].z * 5.73);
+          vec3 hair = who > 0.8 ? vColor.xyz * 1.5 : aSkin * mix(0.08, 0.4, who * who);
+          vColor.xyz = mix(mix(vColor.xyz, aSkin, min(aHead, 1.0)), hair, clamp(aHead - 1.0, 0.0, 1.0));
+        #endif`);
     }
     shader.vertexShader = vs
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uCheer;\nuniform float uBeat;')
@@ -378,6 +384,35 @@ function crowdMaterial(color, uniforms, twoTone = false) {
   };
   m.customProgramCacheKey = () => `crowd-${color}-${twoTone}`;
   return m;
+}
+
+// 观众和摄影师的头：下巴窄、额头宽、圆顶，11 个顶点 15 个三角形
+export function crowdHead() {
+  const pos = [];
+  const nor = [];
+  const v = new THREE.Vector3();
+  const add = (x, y, z, ny) => {
+    pos.push(x, y, z);
+    v.set(x, ny, z).normalize();
+    nor.push(v.x, v.y, v.z);
+  };
+  [[0.6, 0.074, -0.02], [0.735, 0.1, 0.05]].forEach(([y, r, ny]) => {
+    for (let i = 0; i < 5; i += 1) {
+      const a = ((i + 0.5) / 5) * Math.PI * 2;
+      add(Math.sin(a) * r, y, Math.cos(a) * r, ny);
+    }
+  });
+  add(0, 0.795, 0, 1);
+  const idx = [];
+  for (let i = 0; i < 5; i += 1) {
+    const n = (i + 1) % 5;
+    idx.push(i, n, 5 + i, n, 5 + n, 5 + i, 5 + i, 5 + n, 10);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
 }
 
 // 看台座位的排列：底线后方和两侧，同一套坐标给观众、闪光灯用
@@ -446,40 +481,30 @@ export function buildArena(scene, renderer) {
     seatMesh.setMatrixAt(i, tmpM);
   });
   scene.add(seatMesh);
-  // 身体是五棱台（肩宽腰窄，不封口，从正面看不出来），头是八面体；两者合成一个网格，一次画完
+  // 身体是五棱台（肩宽腰窄，不封口，从正面看不出来），头是上宽下窄的五棱柱加一个圆顶；
+  // 两者合成一个网格，一次画完。以前的头是八面体，顶上一个尖，远看像一排铅笔
   const bodyGeo = new THREE.CylinderGeometry(0.2, 0.15, 0.56, 5, 1, true);
   bodyGeo.rotateY(Math.PI / 5);
   bodyGeo.scale(1, 1, 0.7);
   bodyGeo.translate(0, 0.28, 0);
-  const headGeo = new THREE.OctahedronGeometry(0.115, 0);
-  headGeo.scale(0.95, 1.15, 0.95);
-  headGeo.translate(0, 0.68, 0);
+  const headGeo = crowdHead();
   const fanGeo = (() => {
-    // 每名观众保留原来的 18 个三角形，但身体和头只需变换 12+6 个顶点。
+    // 每名观众 23 个顶点、25 个三角形；头部前后共用顶点，法线朝外，看起来是圆的。
     const pos = Array.from(bodyGeo.attributes.position.array);
     const nor = Array.from(bodyGeo.attributes.normal.array);
     const idx = Array.from(bodyGeo.index.array);
-    const heads = new Map();
-    const v = new THREE.Vector3();
-    for (let i = 0; i < headGeo.attributes.position.count; i++) {
-      v.fromBufferAttribute(headGeo.attributes.position, i);
-      const key = v.toArray().join(',');
-      if (!heads.has(key)) {
-        heads.set(key, pos.length / 3);
-        pos.push(v.x, v.y, v.z);
-        v.y -= 0.68;
-        v.normalize();
-        nor.push(v.x, v.y, v.z);
-      }
-      idx.push(heads.get(key));
-    }
-    const isHead = new Float32Array(pos.length / 3);
-    isHead.fill(1, bodyGeo.attributes.position.count);
+    const isHead = new Array(pos.length / 3).fill(0);
+    const first = pos.length / 3;
+    pos.push(...headGeo.attributes.position.array);
+    nor.push(...headGeo.attributes.normal.array);
+    // 下巴一圈是脸，额头一圈开始过渡到头发，头顶全是头发
+    for (let i = 0; i < 11; i += 1) isHead.push(i < 5 ? 1 : i < 10 ? 1.55 : 2);
+    for (const i of headGeo.index.array) idx.push(first + i);
     const out = new THREE.BufferGeometry();
     out.setIndex(idx);
     out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    out.setAttribute('aHead', new THREE.BufferAttribute(isHead, 1));
+    out.setAttribute('aHead', new THREE.Float32BufferAttribute(isHead, 1));
     return out;
   })();
   // One mesh per stand section (3 behind the baseline, 4 down each side) so

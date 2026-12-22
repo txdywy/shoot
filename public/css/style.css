@@ -345,6 +345,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   pointer-events: none;
 }
 .hud-spot:empty { display: none; }
+/* 练习没有上面那排球点，点位名往上挪，不压住端区大屏 */
+.hud.no-dots .hud-spot { top: calc(70px + var(--safe-top)); }
 .hud-spot, .hud-dots, .hud-stamina, .hud-target { transition: opacity .2s; }
 /* 抛物线顶点经过屏幕上方时给球让出视线，计时和比分保持可读。 */
 .hud.in-flight :is(.hud-spot, .hud-dots, .hud-stamina, .hud-target) {
@@ -804,7 +806,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .hint-bar {
   position: absolute;
   left: 50%;
-  bottom: calc(130px + var(--safe-bottom));
+  bottom: calc(162px + var(--safe-bottom));
   transform: translateX(-50%);
   padding: 9px 16px;
   border-radius: 999px;
@@ -936,7 +938,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 }
 @media (max-height: 520px) {
   .hud-dots { top: calc(52px + var(--safe-top)); }
-  .hud-spot { top: calc(76px + var(--safe-top)); }
+  .hud-spot, .hud.no-dots .hud-spot { top: calc(76px + var(--safe-top)); }
   .meter { height: 52vh; }
   .hint-bar { bottom: 70px; }
 }
@@ -1216,3 +1218,28 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 #jumpEnd .round-panel { margin: auto 0; text-align: left; }
 #jumpEndCourtWrap[hidden] { display: none; }
 .jump-end-btns { margin-top: 6px; }
+
+/* ---------- 出手节奏 ---------- */
+.release-report { margin: 0 0 14px; }
+.release-report[hidden] { display: none; }
+.release-report .rack-heading { flex-wrap: wrap; }
+.report-strip { display: block; width: 100%; height: auto; }
+.report-strip .rail { fill: #13213d; stroke: #324260; }
+.report-strip .zone { fill: #2ee06a2e; }
+.report-strip .sweet { stroke: #fff4c4; stroke-width: 1.5; }
+.report-strip circle { stroke-width: 1.4; }
+.report-strip .made { fill: #ff8a3a; stroke: #ffe1b8; }
+.report-strip .miss { fill: #13213d; stroke: #8fa2c8; }
+.report-strip .miss.fall { stroke-dasharray: 2 1.6; }
+.report-strip text { font: 700 10px var(--font); fill: #a9b8d8; }
+.report-advice { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: #ffe2a3; }
+
+/* 小屏和横屏上，规则和暂停面板比屏幕高时可以上下滑，按钮不会掉到屏幕外 */
+#rules, #pause { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; }
+#rules .panel, #pause .panel { flex: none; margin: auto 0; }
+/* 连点按钮不触发双击放大（双指放大仍然可用） */
+body { touch-action: manipulation; }
+#bootRetry { margin-top: 14px; padding: 11px 20px; min-height: 44px; }
+#bootRetry[hidden] { display: none; }
+.money-court .spot:focus-visible { outline: none; }
+.money-court .spot:focus-visible circle { stroke: #fff; stroke-width: 2.4; }

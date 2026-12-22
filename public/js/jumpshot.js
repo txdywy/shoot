@@ -4,7 +4,7 @@
 // 跳投是先压低重心、蹬地跳起来，球举过头顶，在跳到最高点的那一下出手。
 // 这里把每位射手的参数换成跳投版本：下蹲更深、跳得更高、滞空更久，出手甜点移到顶点。
 import { stationPosition } from './shot.js';
-import { idealJumpHeight } from './control.js?v=2';
+import { idealJumpHeight } from './control.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
@@ -147,7 +147,7 @@ export function advanceWorld(state, made) {
 }
 
 // 小球场示意图（SVG），1 米 = 10 个单位。opts.spots: [{ spot, fill, stroke, label, sub, on, data }]
-export function courtSvg(markers = [], { route = null } = {}) {
+export function courtSvg(markers = [], { route = null, pick = false } = {}) {
   const sc = 10;
   let html = `
     <rect x="-80" y="-18" width="160" height="124" rx="7" fill="#c98b52" opacity="0.92"/>
@@ -168,7 +168,7 @@ export function courtSvg(markers = [], { route = null } = {}) {
     const x = (m.spot.x * sc).toFixed(1);
     const y = (m.spot.z * sc).toFixed(1);
     const r = m.on ? 6.4 : 5.2;
-    html += `<g class="spot${m.on ? ' on' : ''}" data-spot="${m.spot.id}">
+    html += `<g class="spot${m.on ? ' on' : ''}" data-spot="${m.spot.id}"${pick ? ` role="button" tabindex="0" aria-label="${m.spot.name}" aria-pressed="${!!m.on}"` : ''}>
       <circle cx="${x}" cy="${y}" r="${r + 3.2}" fill="transparent"/>
       <circle cx="${x}" cy="${y}" r="${r}" fill="${m.fill}" stroke="${m.stroke || '#fff'}" stroke-width="${m.on ? 1.6 : 0.9}"/>
       ${m.label ? `<text x="${x}" y="${(+y + 2).toFixed(1)}" font-size="5.2" font-weight="900" fill="${m.ink || '#fff'}" text-anchor="middle">${m.label}</text>` : ''}

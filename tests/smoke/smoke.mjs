@@ -61,6 +61,13 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
+// CI 的截图附件在有些环境里下载不到：PRINT_SHOTS=1 时把关键画面缩成 JPEG 打进日志。
+const shots = [];
+async function peek(page, name) {
+  if (process.env.PRINT_SHOTS !== '1') return;
+  shots.push([name, (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css' })).toString('base64')]);
+}
+
 const errors = [];
 function watch(page, label) {
   page.on('pageerror', (e) => errors.push(`[${label}] pageerror: ${e.message}`));
@@ -356,6 +363,7 @@ async function run(viewport, label) {
   await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show', { timeout: 20000 });
   await page.screenshot({ path: path.join(out, `${label}-1-home.png`) });
+  await peek(page, `${label}-home`);
 
   // 三分大赛
   await page.click('[data-action="contest"]');
@@ -498,6 +506,7 @@ async function run(viewport, label) {
     await hold(page, i === 0 ? 70 : t);
     if (i === 0) {
       await page.waitForTimeout(450);
+      await peek(page, `${label}-flight`);
       await page.screenshot({ path: path.join(out, `${label}-6-flight.png`) });
     }
   }
@@ -566,6 +575,16 @@ async function run(viewport, label) {
   });
   await page.waitForSelector('#roundEnd.show', { timeout: 8000 });
   await page.screenshot({ path: path.join(out, `${label}-7-end.png`) });
+  // 出手节奏：每一球都画在带子上，并给一句建议
+  const report = await page.evaluate(() => ({
+    shown: !document.getElementById('endReport').hidden,
+    dots: document.querySelectorAll('#endReport circle').length,
+    logged: window.__shoot.app.game.shotLog.length,
+    advice: document.querySelector('#endReport [data-report-advice]').textContent,
+  }));
+  assert.ok(report.shown && report.dots === report.logged && report.dots >= 3 && report.advice.length > 5, JSON.stringify(report));
+  await page.locator('#endReport').scrollIntoViewIfNeeded();
+  await peek(page, `${label}-end`);
   await page.keyboard.press('Enter');
   await page.waitForSelector('#board.show');
   await page.screenshot({ path: path.join(out, `${label}-8-r1.png`) });
@@ -723,6 +742,7 @@ async function resultStory() {
   assert.match(await page.locator('#endLine').innerText(), /27 球/);
   assert.ok(await page.locator('#endNext').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await page.screenshot({ path: path.join(out, 'result-record-phone.png') });
+  await peek(page, 'record');
   await page.locator('#endNext').click();
   assert.equal(await mood('#boardResult'), 'advance');
   await page.locator('#boardBtns [data-action="board-next"]').click();
@@ -800,15 +820,24 @@ async function jumpStory() {
   await page.locator('#jumpPick').click();
   assert.equal(await page.locator('#jumpPicker').isVisible(), true);
   assert.equal(await page.evaluate(() => window.__shoot.app.game.picker), true);
+  // 键盘也能选点位：回车等于点一下
+  await page.locator('#jumpPickerCourt [data-spot="logo"]').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => window.__shoot.app.game.jump.spotId), 'logo');
+  // 点过 HUD 按钮后，空格是投篮，不是再点一次按钮
+  assert.equal(await page.evaluate(() => document.activeElement?.closest?.('#hud button') ?? null), null);
+  await page.locator('#jumpPick').click();
   await page.locator('#jumpPickerCourt [data-spot="top3"]').click();
   assert.equal(await page.locator('#jumpPicker').isVisible(), false);
   assert.equal(await page.evaluate(() => window.__shoot.app.game.jump.spotId), 'top3');
   await page.waitForTimeout(900);
   await page.screenshot({ path: path.join(out, 'jump-2-play-phone.png') });
+  await peek(page, 'jump-play');
   await page.locator('#jumpEndBtn').click();
   await page.waitForSelector('#jumpEnd.show', { timeout: 6000 });
   assert.match(await page.locator('#jumpEndPhase').innerText(), /自由跳投/);
   await page.screenshot({ path: path.join(out, 'jump-3-end-phone.png') });
+  await peek(page, 'jump-end');
 
   // 60 秒挑战：直接把时钟拨到 0，看结算
   await page.click('#jumpEnd [data-action="jump-menu"]');
@@ -842,6 +871,90 @@ async function jumpStory() {
   await context.close();
 }
 
+// 小屏上的规则页能滑到底；倒计时中退出不留尾巴；显卡上下文丢了能暂停再恢复；
+// 模块下载失败时给重试按钮。
+async function robustStory() {
+  const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  watch(page, 'robust');
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+  const modules = [];
+  page.on('request', (r) => { if (r.url().includes('/js/') || r.url().includes('/vendor/')) modules.push(r.url()); });
+  await page.goto(base + '?dpr=.65');
+  await page.waitForSelector('#home.show', { timeout: 20000 });
+  const files = modules.map((u) => u.split('?')[0]);
+  assert.equal(new Set(files).size, files.length, 'no module is downloaded twice');
+
+  for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(size);
+    await page.locator('#rulesBtn').click();
+    await page.waitForSelector('#rules.show');
+    await peek(page, `rules-${size.width}`);
+    const reach = await page.evaluate(() => {
+      const screen = document.getElementById('rules');
+      const top = document.querySelector('#rules h2').getBoundingClientRect().top;
+      screen.scrollTop = screen.scrollHeight;
+      return { top, bottom: document.querySelector('#rules .btn').getBoundingClientRect().bottom, height: innerHeight };
+    });
+    assert.ok(reach.top >= 0 && reach.bottom <= reach.height, JSON.stringify(reach));
+    await page.locator('#rules [data-action="back-home"]').click();
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+
+  await page.click('#home [data-action="jump"]');
+  await page.locator('.shooter-card[data-shooter="dirk"]').click();
+  await page.locator('#jumpModes [data-jm="clock"]').click();
+  await page.click('#jump [data-action="jump-go"]');
+  await page.locator('#pauseBtn').click();
+  await page.locator('#pause [data-action="quit"]').click();
+  await page.waitForTimeout(2600);
+  assert.deepEqual(await page.evaluate(() => [window.__shoot.app.game, document.getElementById('countdown').textContent]), [null, '']);
+  await page.click('#home [data-action="practice"]');
+  await page.locator('.shooter-card[data-shooter="dirk"]').click();
+  await page.waitForFunction(() => window.__shoot.app.game?.kind === 'practice');
+  await page.evaluate(() => {
+    window.__lose = window.__shoot.world.renderer.getContext().getExtension('WEBGL_lose_context');
+    window.__lose.loseContext();
+  });
+  await page.waitForSelector('#pause.show', { timeout: 5000 });
+  await page.evaluate(() => window.__lose.restoreContext());
+  await page.waitForFunction(() => !window.__shoot.world.renderer.getContext().isContextLost());
+  await page.locator('#pause [data-action="resume"]').click();
+  await page.waitForTimeout(900);
+  const lit = await page.evaluate(() => {
+    const { world } = window.__shoot;
+    world.render();
+    const gl = world.renderer.getContext();
+    const px = new Uint8Array(4 * 64);
+    let sum = 0;
+    for (let i = 1; i < 8; i += 1) {
+      gl.readPixels(0, Math.floor(gl.drawingBufferHeight * i / 8), 64, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      sum += px.reduce((a, b, k) => a + (k % 4 === 3 ? 0 : b), 0);
+    }
+    return { sum, calls: world.renderer.info.render.calls };
+  });
+  assert.ok(lit.sum > 2000 && lit.calls > 20, `the arena comes back after a lost context ${JSON.stringify(lit)}`);
+  await peek(page, 'restored');
+  await context.close();
+
+  const broken = await browser.newContext({ viewport: { width: 390, height: 780 } });
+  const lost = await broken.newPage();
+  await lost.route('**/js/arms.js', (route) => route.abort());
+  await lost.goto(base);
+  await lost.waitForSelector('#bootRetry:not([hidden])', { timeout: 10000 });
+  assert.match(await lost.locator('#loading .loading-text').textContent(), /没加载成功/);
+  await peek(lost, 'boot-failed');
+  // 没有 WebGL：保留“换浏览器”的说明，不被通用提示盖掉
+  const plain = await broken.newPage();
+  await plain.addInitScript(() => { HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+    apply: (fn, self, args) => (/webgl/.test(args[0]) ? null : Reflect.apply(fn, self, args)) }); });
+  await plain.goto(base);
+  await plain.waitForFunction(() => /3D 画面/.test(document.querySelector('#loading .loading-text').textContent), null, { timeout: 10000 });
+  await plain.waitForTimeout(300);
+  assert.match(await plain.locator('#loading .loading-text').textContent(), /打不开 3D 画面/);
+  await broken.close();
+}
+
 try {
   if (process.env.SHOOT_RESULTS_ONLY !== '1') {
     await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
@@ -849,7 +962,9 @@ try {
   }
   await resultStory();
   await jumpStory();
+  await robustStory();
 } finally {
+  for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
   await browser.close();
   server.close();
 }

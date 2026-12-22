@@ -37,6 +37,8 @@ function handGeometry() {
   heel.scale(0.308, 0.255, 0.166);
   heel.translate(0, 0.10, 0);
   g.push(heel);
+  // 手腕关节：和前臂末端一样粗的球，手掌怎么折都盖住前臂的切口
+  g.push(new THREE.SphereGeometry(0.302, 12, 8));
   // 四根手指，两节，微微弯向掌心（托着球）；指尖是圆的
   const fx = [-0.29, -0.10, 0.10, 0.29];
   const fl = [0.41, 0.54, 0.57, 0.50];
@@ -79,6 +81,32 @@ function mirroredHand(right) {
     idx[i + 2] = b;
   }
   return geo;
+}
+
+// 皮肤着色：场馆灯很亮，直接按朗伯反射画会发白，看着像木头。这里压低一点亮度，
+// 暗面偏暖红（光在皮肤里散开），再加一层很薄的汗光。只改片元着色，不多画一次。
+// 护臂和皮肤共用网格，uSkin 为 0 时按布料原样显示。
+function skinShade(material) {
+  const uSkin = { value: 1 };
+  material.userData.uSkin = uSkin;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSkin = uSkin;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSkin;')
+      .replace('#include <opaque_fragment>', `
+        vec3 skinBase = max(diffuseColor.rgb, vec3(0.004));
+        float skinLit = dot(outgoingLight / skinBase, vec3(0.2126, 0.7152, 0.0722));
+        vec3 skinTone = mix(vec3(1.14, 0.84, 0.76), vec3(1.0, 0.98, 0.95), smoothstep(0.3, 1.1, skinLit));
+        vec3 toEye = normalize(vViewPosition);
+        vec3 lamp = normalize((viewMatrix * vec4(0.12, 0.92, 0.36, 0.0)).xyz);
+        float sweat = pow(saturate(dot(normal, normalize(toEye + lamp))), 24.0) * 0.10
+          + pow(1.0 - saturate(dot(normal, toEye)), 4.0) * 0.07;
+        vec3 skinOut = skinBase * skinTone * skinLit * 0.68 + sweat * vec3(1.0, 0.92, 0.84);
+        outgoingLight = mix(outgoingLight, skinOut, uSkin);
+        #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'skin-1';
+  return material;
 }
 
 // 纵向截面从近端到远端。用真正的轮廓塑造圆润的肌腹和手腕，
@@ -242,13 +270,13 @@ export function createArms(camera) {
   const handGeoL = mirroredHand(handGeoR);
   const jointGeo = new THREE.SphereGeometry(1, 12, 8);
 
-  const mk = () => new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const mk = () => skinShade(new THREE.MeshLambertMaterial({ color: 0xffffff }));
   const side = (name) => {
     const s = {
       name,
       upperMat: mk(),
       foreMat: mk(),
-      skinMat: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      skinMat: mk(),
       bandMat: new THREE.MeshLambertMaterial({ color: 0xffffff }),
     };
     s.upper = new THREE.Mesh(upperGeo, s.upperMat);
@@ -300,6 +328,7 @@ export function createArms(camera) {
       if (upTex !== foreTex) owned.push(upTex);
       a.foreMat.map = foreTex;
       a.upperMat.map = upTex;
+      for (const m of [a.foreMat, a.upperMat, a.elbow.material]) m.userData.uSkin.value = sleeve ? 0 : 1;
       a.foreMat.needsUpdate = true;
       a.upperMat.needsUpdate = true;
       a.skinMat.color.set(look.skin);

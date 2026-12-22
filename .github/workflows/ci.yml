@@ -32,6 +32,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: 手机和电脑浏览器冒烟测试
+        # PR 标题里带 [shots] 时把关键画面打进日志，方便在下载不了附件的环境里看
+        env:
+          PRINT_SHOTS: ${{ contains(github.event.pull_request.title, '[shots]') && '1' || '' }}
         run: npm run smoke
       - uses: actions/upload-artifact@v4
         if: always()
