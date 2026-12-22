@@ -944,6 +944,14 @@ async function robustStory() {
   await lost.waitForSelector('#bootRetry:not([hidden])', { timeout: 10000 });
   assert.match(await lost.locator('#loading .loading-text').textContent(), /没加载成功/);
   await peek(lost, 'boot-failed');
+  // 没有 WebGL：保留“换浏览器”的说明，不被通用提示盖掉
+  const plain = await broken.newPage();
+  await plain.addInitScript(() => { HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+    apply: (fn, self, args) => (/webgl/.test(args[0]) ? null : Reflect.apply(fn, self, args)) }); });
+  await plain.goto(base);
+  await plain.waitForFunction(() => /3D 画面/.test(document.querySelector('#loading .loading-text').textContent), null, { timeout: 10000 });
+  await plain.waitForTimeout(300);
+  assert.match(await plain.locator('#loading .loading-text').textContent(), /打不开 3D 画面/);
   await broken.close();
 }
 

@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <script>
     // 加载失败或太慢时给个说法，别让人对着“准备中”干等。写成老浏览器也认识的语法。
-    var bootText = '';
+    var bootText = '球馆准备中…';
     function bootFailed(message) {
       var box = document.getElementById('loading');
       var text = box && box.querySelector('.loading-text');
-      if (!text || box.className.indexOf('show') < 0 || (bootText && text.textContent !== bootText)) return;
+      if (!text || box.className.indexOf('show') < 0 || text.textContent !== bootText) return; // 已经有更具体的说明就不盖掉
       text.textContent = bootText = message;
       var retry = document.getElementById('bootRetry');
       if (retry) retry.hidden = false;
