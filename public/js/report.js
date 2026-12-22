@@ -8,6 +8,12 @@ const SPAN = 3; // 带子两端是 ±3 个半绿区，再偏的都贴在边上
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
 
+function median(list) {
+  if (!list.length) return 0;
+  const s = [...list].sort((a, b) => a - b);
+  return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2;
+}
+
 export function sideOf(shot) {
   if (shot.fall > 0) return 'fall';
   if (shot.grade === 'perfect') return 'perfect';
@@ -22,8 +28,8 @@ export function analyseShots(shots) {
   const timed = list.filter((s) => !(s.fall > 0));
   const off = list.filter((s) => !s.centered);
   const swipe = list.length > 0 && list.filter((s) => s.swipe).length * 2 >= list.length;
-  // 平均偏差按带子的范围截断，一两球手滑不会把整轮的判断带歪
-  const bias = mean(timed.map((s) => clamp(s.timing, -SPAN, SPAN)));
+  // 用中位数：一两球手滑不会把整轮的判断带歪
+  const bias = median(timed.map((s) => clamp(s.timing, -SPAN, SPAN)));
   const spread = Math.sqrt(mean(timed.map((s) => (clamp(s.timing, -SPAN, SPAN) - bias) ** 2)));
   return {
     total: list.length, count, swipe, bias, spread,
