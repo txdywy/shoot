@@ -23,6 +23,8 @@ import { photoPortraitReferences, preloadPortraitReactions } from './photo-portr
 import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { paintReport, recentTrend } from './report.js';
 import { createRecords, DIFF_TEXT } from './records.js';
+import { createCareer, nextBadge, badgeCard, badgeStrip } from './career.js';
+import { coachStart, coachNext, COACH_MAKES } from './coach.js';
 import { sfx, unlockAudio, previewShot, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
 import {
   JUMP_SPOTS, JUMP_MODES, WORLD_ROUTE, CLOCK_SECONDS, APEX_STREAK, ZONE_TEXT, ZONE_POINTS, HEAT_COLORS,
@@ -69,6 +71,9 @@ const settings = {
 };
 if (!DIFF_TEXT[settings.difficulty]) settings.difficulty = 'easy';
 const records = createRecords(store);
+const career = createCareer(store); // 要在 records 之后：以前的成绩从那里补进来
+// 从没投过球的人，第一次上场前先热身；以前玩过的不打扰
+let needCoach = !store.get('coach', false) && !settings.hintSeen;
 setMusic(settings.music);
 setEffects(settings.sfx);
 
@@ -133,9 +138,9 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 
 // ---------- 屏幕切换 ----------
-const SCREENS = ['loading', 'home', 'rules', 'select', 'money', 'jump', 'board', 'pause', 'roundEnd', 'jumpEnd'];
+const SCREENS = ['loading', 'home', 'honors', 'rules', 'select', 'money', 'jump', 'board', 'pause', 'roundEnd', 'jumpEnd'];
 // 这几个页面是不透明的：打开时不用画 3D
-const OPAQUE = new Set(['loading', 'select', 'money', 'jump', 'board', 'roundEnd', 'jumpEnd']);
+const OPAQUE = new Set(['loading', 'honors', 'select', 'money', 'jump', 'board', 'roundEnd', 'jumpEnd']);
 let coverOpaque = true;
 function show(id) {
   SCREENS.forEach((s) => $(s).classList.toggle('show', s === id));
@@ -166,8 +171,14 @@ world.arms.setShooter(withPeakLook(app.shooter));
 function refreshHome() {
   const best = records.top(settings.difficulty);
   const level = DIFF_TEXT[settings.difficulty];
-  $('homeBest').textContent = best ? `${level}最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}`
-    : records.any() ? `${level}难度还没有成绩` : '';
+  const honors = career.summary();
+  $('homeBest').textContent = [
+    best ? `${level}最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}` : records.any() ? `${level}难度还没有成绩` : '',
+    honors.titles ? `${honors.titles} 次夺冠` : '',
+  ].filter(Boolean).join(' · ');
+  const fresh = honors.list.filter((b) => b.fresh).length;
+  $('honorsBtn').textContent = fresh ? `荣誉室 · ${fresh} 枚新徽章` : '荣誉室';
+  $('honorsBtn').classList.toggle('fresh', fresh > 0);
   document.querySelectorAll('#diffSeg button').forEach((b) => {
     b.classList.toggle('on', b.dataset.diff === settings.difficulty);
     b.setAttribute('aria-pressed', String(b.dataset.diff === settings.difficulty));
@@ -256,8 +267,18 @@ document.addEventListener('click', (e) => {
     app.mode = 'jump';
     resetRoster();
     openSelect();
+  } else if (a === 'honors') {
+    openHonors();
+  } else if (a === 'warmup') {
+    startCoach(goHome);
+  } else if (a === 'coach-skip') {
+    endCoach(app.game);
+  } else if (a === 'jump-again' && app.mode === 'practice') {
+    startPractice();
   } else if (a === 'jump-go' || a === 'jump-again') {
     startJump();
+  } else if (a === 'jump-menu' && app.mode === 'practice') {
+    openSelect();
   } else if (a === 'jump-menu') {
     stopGame();
     showHud(false);
@@ -289,6 +310,50 @@ function goHome() {
   refreshHome();
   show('home');
 }
+
+// ---------- 荣誉室 ----------
+function openHonors() {
+  app.screen = 'honors';
+  const h = career.summary();
+  const stats = [
+    ['三分冠军', `${h.titles} 次`],
+    ['投进', `${h.made} 球`],
+    ['命中率', h.accuracy === null ? '—' : `${h.accuracy}%`],
+    ['完美出手', `${h.perfect} 次`],
+  ];
+  $('honorStats').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+  const next = nextBadge(h.list);
+  $('honorNext').textContent = !next ? `${h.list.length} 枚徽章全部到手！`
+    : next.goal > 1 && next.value ? `最近的一枚：${next.name}，${next.desc}，还差 ${next.goal - next.value}。`
+      : `下一枚可以试试：${next.name}，${next.desc}。`;
+  const champions = h.champions.filter(([id]) => rosterIndex.has(id));
+  $('honorTitles').innerHTML = champions.map(([id, n]) => shooterTicket(rosterIndex.get(id), `夺冠 ${n} 次`, 'made')).join('');
+  $('honorTitlesEmpty').hidden = champions.length > 0;
+  const cell = (d, kind, unit) => {
+    const best = records.top(d, kind);
+    const value = best && (kind === 'world' ? best.score.toFixed(1) : best.score);
+    return best ? `<td><b>${value}</b> ${unit}<small>${getShooter(best.id).nameCn}</small></td>` : '<td class="none">—</td>';
+  };
+  $('honorBests').innerHTML = Object.entries(DIFF_TEXT).map(([d, name]) =>
+    `<tr><th scope="row">${name}</th>${cell(d, 'contest', '分')}${cell(d, 'world', '秒')}${cell(d, 'clock', '分')}</tr>`).join('');
+  const got = h.list.filter((b) => b.unlocked).length;
+  $('honorCount').textContent = `${got} / ${h.list.length}`;
+  $('honorBadges').innerHTML = h.list.map(badgeCard).join('');
+  career.seen();
+  show('honors');
+  $('honors').scrollTop = 0;
+}
+
+// 结算页上亮一下这次新解锁的徽章
+function paintBadges(id) {
+  const got = career.save();
+  const host = $(id);
+  host.hidden = !got.length;
+  host.innerHTML = got.length ? `<h3>解锁新徽章</h3>${badgeStrip(got)}` : '';
+  if (got.length) career.seen(got.map((b) => b.id));
+}
+// 中途离开也不丢这几球
+window.addEventListener('pagehide', () => career.save());
 
 // ---------- 选球员 ----------
 const jerseyCache = {};
@@ -548,6 +613,7 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
   const start = $('boardStart');
   const result = $('boardResult');
   result.hidden = true;
+  $('boardBadges').hidden = true;
   const spotlight = $('boardLineup');
   spotlight.hidden = true;
   spotlight.replaceChildren();
@@ -567,7 +633,11 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
       html += entryRow(f, null, { waitText: f.me ? '马上出场' : '待出场' });
     });
     setStart('开始比赛');
-    boardAction = () => playRound('qualifying', ROUND_SECONDS);
+    boardAction = () => {
+      const start = () => playRound('qualifying', ROUND_SECONDS);
+      if (needCoach) startCoach(start);
+      else start();
+    };
   } else if (kind === 'r1') {
     const entries = c.field.map((f) => ({ ...f, score: f.r1 }));
     const q = c.qualifyResult;
@@ -689,9 +759,8 @@ function showBoard(kind, { earnedByPlayoff } = {}) {
       btns.innerHTML = '<button class="btn primary" data-action="rematch">再比一次</button><button class="btn ghost" data-action="contest">换个射手</button><button class="btn ghost" data-action="back-home">回首页</button>';
       if (iWon && !c.championSaved) {
         c.championSaved = true;
-        const titles = store.get('titles', {});
-        titles[app.shooter.id] = (titles[app.shooter.id] || 0) + 1;
-        store.set('titles', titles);
+        career.title(app.shooter.id, settings.difficulty);
+        paintBadges('boardBadges');
       }
     }
   }
@@ -793,6 +862,7 @@ function afterRound() {
 function showTieLoss(mine, ot) {
   app.screen = 'board';
   $('boardStart').hidden = true;
+  $('boardBadges').hidden = true;
   paintResult($('boardResult'), 'close', { caption: `加赛拿到 ${mine} 分。深呼吸，再挑战一次。` });
   $('boardLineup').innerHTML = shooterTicket(app.shooter, '你的射手', 'miss');
   $('boardLineup').hidden = false;
@@ -838,6 +908,9 @@ function newGame(kind, seconds) {
     practiceSpot: 2,
     practiceMade: 0,
     practiceShots: 0,
+    session: {}, // 练习里每个点位的命中/出手
+    perfects: 0,
+    coach: null, // 第一次玩的热身
     shotLog: [], // 每一球的出手时机，结算页的“出手节奏”用
     bestStreak: 0,
     buzzerPlayed: false,
@@ -953,12 +1026,66 @@ function startPractice() {
   showHud(true);
   g.readyAt = now() + 0.2;
   updateHint();
+  // 从没玩过的人第一次进自由练习，也先看着提示投几球
+  if (needCoach) attachCoach(g, null);
 }
 
+// 上手热身：借自由练习的场地，不走表。学会了（或点跳过）就去 next
+function startCoach(next) {
+  needCoach = false;
+  startPractice();
+  attachCoach(app.game, next);
+}
+
+function attachCoach(g, next) {
+  needCoach = false;
+  g.coach = { next, ...coachStart(COARSE) };
+  $('practiceBar').classList.remove('show');
+  $('hintBar').classList.remove('show');
+  $('coachSkip').textContent = next === goHome ? '回到首页' : next ? '跳过，直接上场' : '不用提示了';
+  paintCoach(g);
+  $('coach').hidden = false;
+}
+
+function paintCoach(g) {
+  const c = g.coach;
+  $('coachLine').textContent = c.line;
+  $('coachDots').innerHTML = Array.from({ length: COACH_MAKES }, (_, i) => `<i class="${i < c.makes ? 'on' : ''}"></i>`).join('');
+}
+
+function coachEvent(g, event) {
+  if (!g.coach || g.coach.done) return;
+  g.coach = coachNext(g.coach, event);
+  paintCoach(g);
+  if (!g.coach.done) return;
+  store.set('coach', true);
+  // 要去比赛的话停一下再走，看得清“学会了”
+  if (g.coach.next) {
+    g.over = true;
+    cancelHold(g);
+  }
+  g.coachTimer = setTimeout(() => endCoach(g), 1700);
+}
+
+function endCoach(g) {
+  if (!g?.coach || app.game !== g) return;
+  clearTimeout(g.coachTimer);
+  if (g.paused) { // 正好按了暂停：等继续以后再走
+    g.coachTimer = setTimeout(() => endCoach(g), 500);
+    return;
+  }
+  store.set('coach', true);
+  const { next } = g.coach;
+  g.coach = null;
+  $('coach').hidden = true;
+  if (next) return next();
+  $('practiceBar').classList.add('show');
+  renderPracticeBar();
+}
+
+const PRACTICE_SPOT = [0, 1, 3, 5, 6, 2, 4]; // 练习的第几个点：0-4 是五个位置，5、6 是超远球
 function practiceSpotObj(g) {
-  // 练习的第几个点：0-4 是五个位置，5、6 是超远球
-  const map = [0, 1, 3, 5, 6, 2, 4];
-  return g.practiceSpots[map[g.practiceSpot]];
+  return g.practiceSpots[PRACTICE_SPOT[g.practiceSpot]];
 }
 
 function setPracticeSpot(i, instant = false) {
@@ -1374,15 +1501,46 @@ function showJumpEnd(g) {
     ['最长滞空', j.hangBest ? `${j.hangBest.toFixed(2)} 秒` : '—'],
   ];
   $('jumpEndLine').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
-  const markers = JUMP_SPOTS.filter((spot) => j.session[spot.id]).map((spot) => {
-    const row = j.session[spot.id];
-    const pctRow = row[0] / row[1];
-    const level = row[1] >= 3 ? heatLevel(row) : pctRow >= 0.5 ? 'warm' : 'cool';
-    return { spot, fill: HEAT_COLORS[level], label: row[1] > 9 ? String(row[0]) : `${row[0]}/${row[1]}`, ink: level === 'warm' || level === 'cool' ? '#0b1328' : '#fff' };
+  const markers = JUMP_SPOTS.filter((spot) => j.session[spot.id]).map((spot) => sessionMarker(spot, j.session[spot.id]));
+  if (j.world.done) career.world();
+  finishPracticePage(g, markers, '换玩法或点位');
+}
+
+// 自由练习也有个小结：总命中、每个点位的命中和出手节奏
+function showPracticeEnd(g) {
+  const pct = g.practiceShots ? Math.round((g.practiceMade / g.practiceShots) * 100) : 0;
+  $('jumpEndPhase').textContent = '自由练习';
+  $('jumpEndScore').textContent = g.practiceMade;
+  $('jumpEndUnit').textContent = `/ ${g.practiceShots} 球`;
+  $('jumpEndLineup').innerHTML = shooterTicket(app.shooter, '练习射手', pct >= 60 ? 'hot' : 'ready');
+  $('jumpEndNote').textContent = '';
+  const stats = [
+    ['命中', `${g.practiceMade}/${g.practiceShots}`],
+    ['命中率', `${pct}%`],
+    ['完美出手', `${g.perfects} 次`],
+    ['最长连中', `${g.bestStreak} 球`],
+  ];
+  $('jumpEndLine').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+  const markers = Object.entries(g.session).map(([index, row]) => {
+    const spot = g.practiceSpots[PRACTICE_SPOT[index]];
+    return sessionMarker({ id: `p${index}`, ...spotPosition(spot) }, row);
   });
+  finishPracticePage(g, markers, '换个射手');
+}
+
+// 结算页的小球场：样本少时只分冷暖
+function sessionMarker(spot, row) {
+  const pct = row[0] / row[1];
+  const level = row[1] >= 3 ? heatLevel(row) : pct >= 0.5 ? 'warm' : 'cool';
+  return { spot, fill: HEAT_COLORS[level], label: row[1] > 9 ? String(row[0]) : `${row[0]}/${row[1]}`, ink: level === 'warm' || level === 'cool' ? '#0b1328' : '#fff' };
+}
+
+function finishPracticePage(g, markers, menuText) {
   $('jumpEndCourt').innerHTML = courtSvg(markers);
   $('jumpEndCourtWrap').hidden = !markers.length;
+  $('jumpEnd').querySelector('[data-action="jump-menu"]').textContent = menuText;
   paintReport($('jumpEndReport'), g.shotLog);
+  paintBadges('jumpEndBadges');
   app.screen = 'jumpEnd';
   show('jumpEnd');
   $('jumpEnd').scrollTop = 0;
@@ -1425,11 +1583,14 @@ function stopGame() {
   const g = app.game;
   if (g) {
     clearTimeout(g.faceTimer);
+    clearTimeout(g.coachTimer);
+    career.save();
     cancelHold(g);
     g.flying.forEach((f) => world.release(f.slot));
   }
   app.game = null;
   closeJumpPicker(null);
+  $('coach').hidden = true;
   world.handBall.visible = false;
   world.arms.reset();
   clearMeter();
@@ -1440,6 +1601,7 @@ function stopGame() {
 function restartRound() {
   const g = app.game;
   if (!g) return goHome();
+  if (g.coach) return startCoach(g.coach.next);
   if (g.kind === 'practice') return startPractice();
   if (g.kind === 'jump') return startJump();
   playRound(g.kind, g.seconds, g.target);
@@ -1690,14 +1852,25 @@ $('practiceSpots').addEventListener('click', (e) => {
   if (!b || !app.game || app.game.kind !== 'practice') return;
   e.stopPropagation();
   sfx.click();
+  if (app.game.over) return;
   cancelHold(app.game);
   setPracticeSpot(+b.dataset.ps);
+});
+$('practiceEndBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const g = app.game;
+  if (!g || g.kind !== 'practice' || g.over) return;
+  sfx.click();
+  if (!g.practiceShots) return goHome();
+  cancelHold(g);
+  g.over = true; // 等空中的球落定再结算
+  world.handBall.visible = false;
 });
 $('practiceSpots').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 function updateHint() {
   const hint = $('hintBar');
-  const show = !settings.hintSeen && app.game && app.game.started;
+  const show = !settings.hintSeen && !app.game?.coach && app.game && app.game.started;
   if (show) hint.textContent = matchMedia('(pointer: coarse)').matches
     ? '按住瞄准 · 向上划 · 绿区松手'
     : '按住空格蓄力 · 方向键对准篮筐 · 绿区松手';
@@ -1999,6 +2172,7 @@ function endHold(g, at = now()) {
         g.swipeHintShown = true;
         feedback('向上划，松手投篮', 'good');
       }
+      coachEvent(g, { type: 'tap' });
       cancelHold(g);
       return;
     }
@@ -2205,6 +2379,8 @@ function shoot(g, hold, swipe = null) {
   const shot = takeHeldBall(g);
   const entry = { timing: judge.timing, grade: judge.grade, fall, x: g.aimX, y: g.aimY, centered, swipe: !!swipe, made: false };
   g.shotLog.push(entry);
+  if (perfect) g.perfects += 1;
+  if (g.kind === 'practice') shot.spotKey = g.practiceSpot;
   const slot = world.launch(ballType, from);
   slot.mesh.scale.copy(world.handBall.scale);
   slot.mesh.quaternion.copy(world.handBall.getWorldQuaternion(tmpQ));
@@ -2499,6 +2675,7 @@ function resolveShot(g, f) {
     resolveJump(g, f, made);
   } else if (f.shot.practice) {
     if (made) g.practiceMade += 1;
+    if (f.shot.spotKey !== undefined) addChart(g.session, f.shot.spotKey, made);
     renderPracticeBar();
   } else {
     g.round.resolve(f.shot, made);
@@ -2510,6 +2687,14 @@ function resolveShot(g, f) {
       bigScreen();
     }
     renderDots();
+  }
+  if (g.coach) coachEvent(g, f.timeout ? { type: 'timeout' } : { type: 'shot', ...f.entry });
+  else if (!f.timeout) {
+    career.shot({
+      made, perfect: f.perfectRelease, streak: g.streak, clutch: f.clutch && !f.shot.jump,
+      sweep: made && !f.shot.practice && !f.shot.jump && !!rackSweep(g.round, f.shot),
+      logo: f.shot.spotId === 'logo', apexStreak: f.shot.apexStreak,
+    });
   }
   if (made) {
     const plan = celebrateMake(g, f);
@@ -2570,7 +2755,7 @@ function finishRound(g) {
   clearCelebration();
   world.handBall.visible = false;
   showHud(false);
-  if (g.kind === 'practice') return;
+  if (g.kind === 'practice') return showPracticeEnd(g);
   stopCountdown(g);
   if (g.kind === 'jump') return showJumpEnd(g);
   paintReport($('endReport'), g.shotLog);
@@ -2598,6 +2783,8 @@ function finishRound(g) {
   } : undefined);
   $('roundLineup').innerHTML = shooterTicket(app.shooter, '本轮射手', summary.record ? 'hot' : summary.mood === 'close' ? 'miss' : 'ready');
   records.save(settings.difficulty, 'contest', app.shooter.id, summary.score);
+  career.round({ id: app.shooter.id, score: summary.score, perfects: g.perfects });
+  paintBadges('endBadges');
   app.screen = 'roundEnd';
   show('roundEnd');
   $('roundEnd').scrollTop = 0;
@@ -2847,6 +3034,11 @@ function stepGame(g, dt) {
   // 跳投挑战结束：时间到（或环游世界走完），等最后一个球落定再结算
   if (g.kind === 'jump' && g.jump.done && !g.finished && g.flying.every((f) => f.decided)) {
     if (!g.endAt) g.endAt = Math.max(now() + 1.1, g.celebrateUntil || 0);
+    if (now() >= g.endAt) finishRound(g);
+  }
+  // 点了结束练习：空中的球落定就出小结
+  if (g.kind === 'practice' && g.over && !g.coach && !g.finished && g.flying.every((f) => f.decided)) {
+    if (!g.endAt) g.endAt = Math.max(now() + 0.5, g.celebrateUntil || 0);
     if (now() >= g.endAt) finishRound(g);
   }
   // 一轮结束：时间到或者全部投完，且所有球都有结果

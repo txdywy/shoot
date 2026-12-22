@@ -56,11 +56,11 @@ export function createRecords(store) {
       if (record) store.set('records', data);
       return record;
     },
-    // 这个难度下三分大赛的最高分
-    top(difficulty) {
+    // 这个难度下最好的一次（默认看三分大赛）
+    top(difficulty, kind = 'contest') {
       let best = null;
-      for (const [id, score] of Object.entries(data[difficulty].contest)) {
-        if (!best || score > best.score) best = { id, score };
+      for (const [id, score] of Object.entries(data[difficulty][kind])) {
+        if (!best || better(kind, score, best.score)) best = { id, score };
       }
       return best;
     },
