@@ -935,10 +935,13 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 
 @media (min-width: 900px) {
   .meter { right: 22%; }
+  .hud.no-dots .hud-spot { top: calc(22px + var(--safe-top)); }
 }
 @media (max-height: 520px) {
-  .hud-dots { top: calc(52px + var(--safe-top)); }
-  .hud-spot, .hud.no-dots .hud-spot { top: calc(76px + var(--safe-top)); }
+  /* 横屏手机：球点在体力条下面，别叠在一起；练习没有球点，点位名放到最上面 */
+  .hud-dots { top: calc(66px + var(--safe-top)); }
+  .hud-spot { top: calc(94px + var(--safe-top)); }
+  .hud.no-dots .hud-spot { top: calc(12px + var(--safe-top)); }
   .meter { height: 52vh; }
   .hint-bar { bottom: 70px; }
 }
@@ -1243,3 +1246,76 @@ body { touch-action: manipulation; }
 #bootRetry[hidden] { display: none; }
 .money-court .spot:focus-visible { outline: none; }
 .money-court .spot:focus-visible circle { stroke: #fff; stroke-width: 2.4; }
+
+/* ---------- 荣誉室和徽章 ---------- */
+#honors { background: radial-gradient(ellipse at 50% 0%, #4a3a1c, #131a33 42%, #050a18 85%); }
+#honors .screen-head, .honors-wrap { width: min(620px, 100%); flex: none; }
+.honors-wrap { padding-bottom: 20px; }
+#honors .round-stats dd { font-size: clamp(13px, 4vw, 19px); color: #ffe6af; }
+#honors .rack-heading { margin-top: 16px; }
+.honor-next, .honor-empty { margin: 0 0 9px; font-size: 13px; line-height: 1.45; color: #ffe2a3; }
+.honor-empty { color: #c2d0eb; }
+.honor-empty[hidden] { display: none; }
+.badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 7px; margin: 0; padding: 0; list-style: none; }
+.badge { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 6px 7px; border-radius: 13px; text-align: center; background: #101b35; border: 1px solid #2b3a5a; }
+.badge b { font-size: 12px; color: #b9c6e2; }
+.badge span { font-size: 10px; line-height: 1.35; color: #93a3c4; flex: 1; }
+.badge small { font-size: 10px; color: #93a3c4; font-variant-numeric: tabular-nums; }
+.badge i { width: 82%; height: 3px; margin-top: 3px; border-radius: 3px; background: linear-gradient(90deg, #ffcf6a var(--w), #2a3857 var(--w)); }
+.badge.on { background: linear-gradient(165deg, #55401d, #1c2440 70%); border-color: #a5813f; }
+.badge.on b { color: #ffe9b8; }
+.badge.on span, .badge.on small { color: #e3d6bb; }
+.badge.on i { visibility: hidden; }
+.badge em { position: absolute; top: 5px; right: 5px; padding: 1px 6px; border-radius: 99px; background: #ff5a3c; color: #fff; font: 900 10px var(--font); }
+.badge-medal { width: 50px; height: auto; display: block; }
+.badge-medal .ribbon { fill: #2b3858; }
+.badge-medal .rim { fill: #3b4968; }
+.badge-medal .face { fill: #1b2743; }
+.badge-medal text { font-family: var(--display); font-weight: 900; fill: #7485a8; }
+.on .badge-medal .ribbon, .badge-win .ribbon { fill: #d9443f; }
+.on .badge-medal .rim, .badge-win .rim { fill: #ffcf6a; }
+.on .badge-medal .face, .badge-win .face { fill: #c07a1c; }
+.on .badge-medal text, .badge-win text { fill: #fff8e4; }
+.new-badges { margin: 0 0 12px; padding: 9px 11px; border-radius: 14px; text-align: left; background: linear-gradient(110deg, #55401d, #1c2440); border: 1px solid #a5813f; }
+.new-badges[hidden] { display: none; }
+.new-badges h3 { margin: 0 0 4px; font-size: 12px; color: #ffe6af; letter-spacing: .08em; }
+.badge-win { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.badge-win .badge-medal { width: 40px; flex: none; }
+.badge-win b { display: block; font-size: 15px; color: #fff2d2; }
+.badge-win span { font-size: 12px; color: #e3d6bb; }
+.show .badge-win .badge-medal { animation: prize-pop .7s cubic-bezier(.2,.8,.3,1) both; }
+.honor-bests { width: 100%; border-collapse: separate; border-spacing: 4px; margin: 0 -4px; font-size: 12px; }
+.honor-bests th { font-weight: 800; color: #c2d0eb; }
+.honor-bests td { width: 28%; padding: 6px 3px; text-align: center; color: #e2ecff; }
+.honor-bests tbody td { background: #13213d; border: 1px solid #324260; border-radius: 10px; }
+.honor-bests b { font-size: 16px; color: #ffe6af; font-variant-numeric: tabular-nums; }
+.honor-bests small { display: block; font-size: 10px; color: #a9b8d8; }
+.honor-bests .none { color: #6d7c9d; }
+#honorsBtn.fresh { color: #1a1300; font-weight: 800; background: var(--gold); border-color: var(--gold); }
+
+/* ---------- 上手热身 ---------- */
+.coach {
+  position: absolute; left: 50%; top: calc(74px + var(--safe-top)); transform: translateX(-50%);
+  width: min(400px, calc(100% - 24px)); padding: 9px 12px 10px;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px;
+  border-radius: 15px; border: 1px solid #ffd23f80; background: #0a1328e6; pointer-events: none;
+  transition: opacity .2s;
+}
+/* 热身提示放在上方，不挡手里的球；球飞过时变淡 */
+.hud.in-flight .coach { opacity: .22; transition-duration: .09s; }
+.hud:has(.coach:not([hidden])) .hud-spot { display: none; }
+.coach[hidden] { display: none; }
+.coach-top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--gold); }
+.coach-top i { display: inline-block; width: 11px; height: 11px; margin-left: 5px; border-radius: 50%; border: 1.5px solid #ffd23f; }
+.coach-top i.on { background: var(--orange); }
+.coach p { margin: 0; min-height: 2.9em; font-size: 15px; line-height: 1.45; font-weight: 700; }
+.coach button { padding: 6px 12px; min-height: 34px; border-radius: 10px; font-size: 12px; background: #ffffff1a; border: 1px solid var(--line); }
+.practice-spot-group { display: contents; }
+.home-record { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; margin-top: 12px; }
+.home-record .home-best { margin: 0; min-height: 0; }
+.home-record .home-best:empty { display: none; }
+#home .settings { margin-top: 12px; }
+#honorsBtn { min-height: 36px; padding-inline: 18px; color: #ffe6af; border-color: #a5813f; background: #3a2c1580; }
+#home .tagline { text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .show .badge-win .badge-medal { animation: none; } }
+@media (max-height: 520px) { .coach { top: calc(8px + var(--safe-top)); } }

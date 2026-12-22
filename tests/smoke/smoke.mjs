@@ -63,9 +63,14 @@ const browser = await chromium.launch({
 
 // CI 的截图附件在有些环境里下载不到：PRINT_SHOTS=1 时把关键画面缩成 JPEG 打进日志。
 const shots = [];
-async function peek(page, name) {
+async function peek(page, name, animations = 'allow') {
   if (process.env.PRINT_SHOTS !== '1') return;
-  shots.push([name, (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css' })).toString('base64')]);
+  shots.push([name, (await page.screenshot({ type: 'jpeg', quality: 62, scale: 'css', animations })).toString('base64')]);
+}
+
+// 除了专门测上手热身的那一段，都当成玩过的人
+async function veteran(ctx) {
+  await ctx.addInitScript(() => { try { localStorage.setItem('shoot.coach', 'true'); } catch { /* about:blank */ } });
 }
 
 const errors = [];
@@ -329,6 +334,7 @@ async function assertStartVisible(page, selector, listSelector = null) {
 
 async function run(viewport, label) {
   const ctx = await browser.newContext(viewport);
+  await veteran(ctx);
   const page = await ctx.newPage();
   watch(page, label);
   const requestedEffects = [];
@@ -697,6 +703,23 @@ async function run(viewport, label) {
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });
+  await peek(page, `${label}-practice`);
+  // 结束练习：小结里有每个点位的命中
+  await page.evaluate(() => {
+    const { app, resolveShot } = window.__shoot;
+    for (const [spotKey, made] of [[2, true], [2, true], [2, false], [0, true], [5, false]]) {
+      app.game.practiceShots += 1;
+      resolveShot(app.game, { shot: { practice: true, type: 'regular', points: 0, spotKey }, phys: { made } });
+    }
+  });
+  await page.locator('#practiceEndBtn').click();
+  await page.waitForSelector('#jumpEnd.show', { timeout: 8000 });
+  assert.equal(await page.locator('#jumpEndPhase').innerText(), '自由练习');
+  assert.equal(await page.locator('#jumpEndCourt .spot').count(), 3);
+  assert.equal(await page.locator('#jumpEnd [data-action="jump-menu"]').innerText(), '换个射手');
+  await peek(page, `${label}-practice-end`);
+  await page.locator('#jumpAgain').click();
+  await page.waitForFunction(() => window.__shoot.app.game?.kind === 'practice' && !window.__shoot.app.game.over);
   await page.goto(base + 'audio-check/');
   const check = page.locator('audio');
   assert.equal(await check.count(),7);
@@ -707,6 +730,7 @@ async function run(viewport, label) {
 // Drive the real tournament result transitions with deterministic round outcomes.
 async function resultStory() {
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  await veteran(context);
   const page = await context.newPage();
   watch(page, 'result-story');
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
@@ -802,6 +826,9 @@ async function resultStory() {
   assert.equal(await page.locator('.board-list .winner.me').count(), 1);
   assert.match(await page.locator('#boardSub').innerText(), /加赛决出/);
   assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('shoot.titles')))[0]), 1);
+  assert.match(await page.locator('#boardBadges').innerText(), /三分王/);
+  await page.waitForTimeout(500);
+  await peek(page, 'champion', 'disabled');
   await page.screenshot({ path: path.join(out, 'result-champion-phone.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await page.locator('#boardResult .result-confetti').evaluate(el => getComputedStyle(el).animationName), 'none');
@@ -827,7 +854,20 @@ async function resultStory() {
   // Bests belong to the difficulty they were shot on.
   await page.goto(base + '?dpr=.65');
   await page.waitForSelector('#home.show');
-  assert.match(await page.locator('#homeBest').innerText(), /轻松最佳 40 分 · 佩贾/);
+  assert.match(await page.locator('#homeBest').innerText(), /轻松最佳 40 分 · 佩贾.* · 1 次夺冠/);
+  await page.locator('#honorsBtn').click();
+  await page.waitForSelector('#honors.show');
+  assert.match(await page.locator('#honorStats').innerText(), /1 次/);
+  assert.match(await page.locator('#honorTitles').innerText(), /佩贾[\s\S]*夺冠 1 次/);
+  assert.equal(await page.locator('#honorBadges .badge').count(), 16);
+  assert.ok(await page.locator('#honorBadges .badge.on').count() >= 3);
+  assert.match(await page.locator('#honorBests').innerText(), /40 分/);
+  assert.ok(await page.locator('#honors').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.waitForTimeout(400);
+  await peek(page, 'honors', 'disabled');
+  await page.locator('#honors').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await peek(page, 'honors-bottom');
+  await page.locator('#honors [data-action="back-home"]').click();
   await page.locator('#diffSeg [data-diff="hard"]').click();
   assert.match(await page.locator('#homeBest').innerText(), /硬核难度还没有成绩/);
   await page.locator('#home [data-action="contest"]').click();
@@ -845,6 +885,7 @@ async function resultStory() {
 // 跳投练习：选点位 → 出手 → 比赛里换点位 → 结算；60 秒挑战和环游世界走到结算页
 async function jumpStory() {
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  await veteran(context);
   const page = await context.newPage();
   watch(page, 'jump');
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
@@ -932,6 +973,7 @@ async function jumpStory() {
 // 模块下载失败时给重试按钮。
 async function robustStory() {
   const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  await veteran(context);
   const page = await context.newPage();
   watch(page, 'robust');
   await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
@@ -1018,6 +1060,71 @@ async function robustStory() {
   await broken.close();
 }
 
+// 第一次玩：上场前先热身，按每一球给一句提示，投进两球自动上场；第二次不再出现
+async function coachStory() {
+  for (const [label, options] of [['phone', { ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }], ['desktop', { viewport: { width: 1280, height: 760 } }]]) {
+    const context = await browser.newContext(options);
+    const page = await context.newPage();
+    watch(page, `coach-${label}`);
+    await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+    await page.goto(base + '?dpr=.65');
+    await page.waitForSelector('#home.show', { timeout: 20000 });
+    await page.click('#home [data-action="contest"]');
+    await page.locator('.shooter-card').first().click();
+    await page.click('[data-action="money-go"]');
+    await page.click('#boardStart');
+    await page.waitForSelector('#coach:not([hidden])');
+    const line = () => page.locator('#coachLine').textContent();
+    assert.match(await line(), label === 'phone' ? /往上划/ : /鼠标或空格/);
+    assert.equal(await page.locator('#practiceBar').isVisible(), false);
+    await page.waitForTimeout(700);
+    await peek(page, `coach-${label}`);
+    const resolve = (made, entry) => page.evaluate(({ made, entry }) => {
+      const { app, resolveShot } = window.__shoot;
+      resolveShot(app.game, { shot: { practice: true, type: 'regular', points: 0 }, phys: { made }, entry });
+    }, { made, entry });
+    await resolve(false, { timing: -3, grade: 'veryEarly', fall: 0, centered: true, x: 0, y: 0 });
+    assert.match(await line(), label === 'phone' ? /力道小了/ : /松早了/);
+    await resolve(true, { timing: 0, grade: 'perfect', fall: 0, centered: true, x: 0, y: 0 });
+    assert.match(await line(), /再进一球/);
+    await resolve(true, { timing: 0, grade: 'perfect', fall: 0, centered: true, x: 0, y: 0 });
+    assert.match(await line(), /学会了/);
+    await page.waitForFunction(() => window.__shoot.app.game?.kind === 'qualifying', null, { timeout: 8000 });
+    assert.equal(await page.locator('#coach').isVisible(), false);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('shoot.career')).made), 0, 'warm-up balls are not counted');
+    if (label === 'phone') {
+      // 横屏比赛画面，顺便看转屏后站姿高度跟着换
+      await page.waitForFunction(() => window.__shoot.app.game.started, null, { timeout: 8000 });
+      const upright = await page.evaluate(() => window.__shoot.app.game.camPos.y);
+      await page.setViewportSize({ width: 667, height: 375 });
+      await page.waitForFunction((y) => Math.abs(window.__shoot.app.game.camPos.y - y) > .005, upright, { timeout: 4000 });
+      await page.waitForTimeout(500);
+      const apart = await page.evaluate(() => {
+        const box = (id) => document.getElementById(id).getBoundingClientRect();
+        return [box('stamina').bottom <= box('hudDots').top, box('hudDots').bottom <= box('hudSpot').top];
+      });
+      assert.deepEqual(apart, [true, true], 'stamina, ball dots and the spot name do not overlap in landscape');
+      await peek(page, 'landscape-contest');
+      await page.setViewportSize({ width: 320, height: 568 });
+    }
+    await page.locator('#pauseBtn').click();
+    await page.locator('#pause [data-action="quit"]').click();
+    await page.click('#home [data-action="practice"]');
+    await page.locator('.shooter-card').first().click();
+    await page.waitForFunction(() => window.__shoot.app.game?.kind === 'practice');
+    assert.equal(await page.locator('#coach').isVisible(), false, 'only once');
+    if (label === 'phone') {
+      await page.setViewportSize({ width: 667, height: 375 });
+      await page.waitForTimeout(500);
+      await peek(page, 'landscape-practice');
+      await page.locator('#practiceEndBtn').click(); // 一球没投：直接回首页
+      await page.waitForSelector('#home.show');
+      await peek(page, 'landscape-home');
+    }
+    await context.close();
+  }
+}
+
 try {
   if (process.env.SHOOT_RESULTS_ONLY !== '1') {
     await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
@@ -1026,6 +1133,7 @@ try {
   await resultStory();
   await jumpStory();
   await robustStory();
+  await coachStory();
 } finally {
   for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
   await browser.close();

@@ -30,6 +30,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: 手机和电脑浏览器冒烟测试
         # PR 标题里带 [shots] 时把关键画面打进日志，方便在下载不了附件的环境里看
@@ -60,6 +64,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: 改动前（目标分支）
         run: BENCH_QUERY='?dpr=1' BENCH_ROOT=base/public BENCH_OUT=before.jsonl node tests/perf/bench.mjs 8

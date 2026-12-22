@@ -44,7 +44,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=30" />
+  <link rel="stylesheet" href="css/style.css?v=31" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
   <!-- 模块预加载：npm run preload 自动生成 -->
@@ -52,7 +52,9 @@
   <link rel="modulepreload" href="js/arena.js" />
   <link rel="modulepreload" href="js/arms.js" />
   <link rel="modulepreload" href="js/audio.js" />
+  <link rel="modulepreload" href="js/career.js" />
   <link rel="modulepreload" href="js/celebrate.js" />
+  <link rel="modulepreload" href="js/coach.js" />
   <link rel="modulepreload" href="js/contest.js" />
   <link rel="modulepreload" href="js/control.js" />
   <link rel="modulepreload" href="js/court-audio.js" />
@@ -110,7 +112,10 @@
           <button class="btn jump-btn" data-action="jump">跳投练习</button>
         </div>
       </div>
-      <div class="home-best" id="homeBest"></div>
+      <div class="home-record">
+        <div class="home-best" id="homeBest"></div>
+        <button class="chip" id="honorsBtn" type="button" data-action="honors">荣誉室</button>
+      </div>
       <div class="settings">
         <div class="seg" id="diffSeg" role="group" aria-label="难度">
           <button data-diff="easy">轻松</button>
@@ -123,6 +128,28 @@
         <button class="chip" id="rulesBtn">规则</button>
       </div>
       <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听声音</a> <span class="fan-note">非官方球迷游戏</span></div>
+    </div>
+  </section>
+
+  <!-- 荣誉室 -->
+  <section id="honors" class="screen scroll" aria-labelledby="honorsTitle">
+    <div class="screen-head">
+      <button class="icon-btn" data-action="back-home" aria-label="返回">‹</button>
+      <h2 id="honorsTitle">荣誉室</h2>
+    </div>
+    <div class="honors-wrap">
+      <dl class="round-stats" id="honorStats" aria-label="累计数据"></dl>
+      <div class="rack-heading"><h3>徽章</h3><span id="honorCount"></span></div>
+      <p class="honor-next" id="honorNext"></p>
+      <ul class="badge-grid" id="honorBadges"></ul>
+      <div class="rack-heading"><h3>冠军墙</h3></div>
+      <p class="honor-empty" id="honorTitlesEmpty">还没有冠军。选一位射手，去拿第一座奖杯。</p>
+      <div class="result-lineup" id="honorTitles"></div>
+      <div class="rack-heading"><h3>最佳成绩</h3></div>
+      <table class="honor-bests">
+        <thead><tr><td></td><th scope="col">三分大赛</th><th scope="col">环游世界</th><th scope="col">60 秒挑战</th></tr></thead>
+        <tbody id="honorBests"></tbody>
+      </table>
     </div>
   </section>
 
@@ -144,6 +171,7 @@
         <li><b>体力：</b>比赛越往后，力度条越快、绿区越窄。每轮恢复满体力。自由练习不消耗体力。</li>
       </ul>
       <button class="btn primary" data-action="back-home">知道了</button>
+      <button class="btn" data-action="warmup">跟着提示热身几球</button>
     </div>
   </section>
 
@@ -231,6 +259,7 @@
         <div class="result-illustration" data-result-art aria-hidden="true"></div>
       </div>
       <div class="result-lineup" id="boardLineup" hidden></div>
+      <div class="new-badges" id="boardBadges" hidden></div>
       <div class="board-btns" id="boardBtns"></div>
       <ol class="board-list" id="boardList"></ol>
     </div>
@@ -295,7 +324,15 @@
     <div class="hint-bar" id="hintBar">按住瞄准 · 向上划 · 绿区松手</div>
     <div class="practice-bar" id="practiceBar">
       <div class="practice-stats" id="practiceStats"></div>
-      <div class="practice-spots" id="practiceSpots"></div>
+      <div class="practice-spots">
+        <div class="practice-spot-group" id="practiceSpots"></div>
+        <button type="button" id="practiceEndBtn">结束练习</button>
+      </div>
+    </div>
+    <div class="coach" id="coach" hidden>
+      <div class="coach-top"><b>先热身，不走表</b><span id="coachDots" aria-hidden="true"></span></div>
+      <p id="coachLine" role="status"></p>
+      <button type="button" id="coachSkip" data-action="coach-skip">跳过</button>
     </div>
     <div class="practice-bar jump-bar" id="jumpBar">
       <div class="practice-stats" id="jumpStats"></div>
@@ -342,6 +379,7 @@
       </div>
       <div class="result-lineup" id="roundLineup"></div>
       <p class="end-note" id="endNote"></p>
+      <div class="new-badges" id="endBadges" hidden></div>
       <button class="btn primary result-next" data-action="end-next" id="endNext">看榜单</button>
       <dl class="round-stats" id="endLine" aria-label="本轮数据"></dl>
       <div class="release-report" id="endReport" hidden>
@@ -363,6 +401,7 @@
       </div>
       <div class="result-lineup" id="jumpEndLineup"></div>
       <p class="end-note" id="jumpEndNote"></p>
+      <div class="new-badges" id="jumpEndBadges" hidden></div>
       <dl class="round-stats" id="jumpEndLine" aria-label="本次数据"></dl>
       <div class="release-report" id="jumpEndReport" hidden>
         <div class="rack-heading"><h3>出手节奏</h3><span data-report-count></span></div>
@@ -385,7 +424,7 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=44" onerror="bootFailed('没加载成功，点一下重试。')"></script>
+  <script type="module" src="js/main.js?v=45" onerror="bootFailed('没加载成功，点一下重试。')"></script>
   <script nomodule>bootFailed('这个浏览器版本太旧，打不开 3D 画面。请换用最新版浏览器。');</script>
 </body>
 </html>

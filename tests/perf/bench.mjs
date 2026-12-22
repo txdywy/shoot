@@ -38,6 +38,8 @@ const browser = await chromium.launch({
 async function bench(ctxOpts, label, { celebrate = false } = {}) {
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
+  // 当成玩过的人：不弹第一次玩的上手热身
+  await page.addInitScript(() => { localStorage.setItem('shoot.coach', 'true'); });
   // 庆祝场景测完整的炸裂特效（现在默认关）
   if (celebrate) await page.addInitScript(() => { localStorage.setItem('shoot.bigFx', 'true'); localStorage.setItem('shoot.bigFxDefault', '"off"'); });
   const cdp = await ctx.newCDPSession(page);
