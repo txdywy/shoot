@@ -30,12 +30,14 @@ export function createMediaAudio({
   musicURL = new URL('../audio/arena-loop-v3.mp3', import.meta.url).href,
   fxURL = new URL('../audio/arena-fx-v2.mp3', import.meta.url).href,
   effectsEnabled = true,
-  courtAudio = effectsEnabled ? createCourtAudio({ makeAudio }) : null,
+  // effectsEnabled 只管旧的合成音效合集；投篮声走 courtAudio，两者互不依赖
+  courtAudio = createCourtAudio({ makeAudio }),
 } = {}) {
   let music = null;
   let sprite = null;
   let enabled = true;
   let musicOn = true;
+  let effectsOn = true;
   let mode = 'menu';
   let unlocked = false;
   let primed = false;
@@ -111,6 +113,8 @@ export function createMediaAudio({
     sprite = effects;
     applyVolume();
   }
+
+  const effectsActive = () => enabled && effectsOn && !page?.hidden;
 
   function applyVolume() {
     // iOS may always use device volume; muted settings use pause instead.
@@ -322,14 +326,14 @@ export function createMediaAudio({
     return playCue(key);
   }
 
-  function play(key) {
-    if (!effectsEnabled || !sprite || !enabled || page?.hidden || !unlocked) return Promise.resolve(false);
+  function play(key, speed) {
+    if (!effectsActive() || !unlocked) return Promise.resolve(false);
     if (courtAudio && (IMPACTS.has(key) || key === 'bounce')) {
       // Do not let the common sprite mask a court transient.
       if (activeCue?.key && activeCue.key !== 'test' && !IMPACTS.has(activeCue.key)) interruptCue();
-      return courtAudio.play(key).then(({ audible, fallback }) => {
+      return courtAudio.play(key, speed).then(({ audible, fallback }) => {
         if (audible) return true;
-        return fallback && enabled && !page?.hidden ? playSprite(key) : false;
+        return fallback && effectsActive() ? playSprite(key) : false;
       });
     }
     if (courtAudio?.active() && key !== 'test') return Promise.resolve(false);
@@ -339,15 +343,20 @@ export function createMediaAudio({
   function unlock(test = false) {
     if (!enabled || page?.hidden || (test && !effectsEnabled)) return Promise.resolve(false);
     if (!effectsEnabled) {
-      if (!musicOn) return Promise.resolve(false);
-      if (unlocked && music) return startMusic();
-      setAudioSession();
-      try { init(); } catch {
-        musicState = 'failed';
-        return Promise.resolve(false);
+      const court = effectsOn ? courtAudio : null;
+      if (!musicOn && !court) return Promise.resolve(false);
+      if (!unlocked || !music) {
+        setAudioSession();
+        try { init(); } catch {
+          musicState = 'failed';
+          return Promise.resolve(false);
+        }
+        unlocked = true;
       }
-      unlocked = true;
-      return startMusic();
+      // 音乐和投篮声都必须在这次点击里直接开播，iOS 才放行
+      const track = startMusic();
+      court?.prime();
+      return track;
     }
     const now = Date.now();
     if (!test && unlocked && primed && courtWarmupRequested
@@ -382,7 +391,8 @@ export function createMediaAudio({
 
   function status() {
     const m = enabled && musicOn ? musicState : 'disabled';
-    const fx = enabled && effectsEnabled ? soundState : 'disabled';
+    const fx = !enabled || !effectsOn || !(effectsEnabled || courtAudio) ? 'disabled'
+      : effectsEnabled ? soundState : unlocked ? 'ready' : 'idle';
     const state = !enabled ? 'disabled'
       : [m, fx].includes('playing') ? 'playing'
       : [m, fx].includes('loading') ? 'loading'
@@ -399,7 +409,7 @@ export function createMediaAudio({
     play,
     setSound(on) {
       enabled = Boolean(on);
-      courtAudio?.setActive(enabled && !page?.hidden);
+      courtAudio?.setActive(effectsActive());
       if (!enabled) {
         interruptCue();
         pauseMusic();
@@ -416,8 +426,14 @@ export function createMediaAudio({
       mode = value;
       applyVolume();
     },
+    setEffects(on) {
+      effectsOn = Boolean(on);
+      courtAudio?.setActive(effectsActive());
+      if (!effectsOn) interruptCue();
+      else if (unlocked) courtAudio?.prime();
+    },
     visibilityChanged() {
-      courtAudio?.setActive(enabled && !page?.hidden);
+      courtAudio?.setActive(effectsActive());
       if (page?.hidden) {
         interruptCue();
         pauseMusic();

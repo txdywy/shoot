@@ -329,22 +329,14 @@ async function run(viewport, label) {
   watch(page, label);
   const requestedEffects = [];
   page.on('request', request => {
-    if (/\/audio\/(?:arena-fx|court-|speaker-check)/.test(request.url())) requestedEffects.push(request.url());
+    if (/\/audio\/(?:arena-fx|court-|speaker-check)/.test(request.url())) requestedEffects.push(new URL(request.url()).pathname);
   });
   await page.addInitScript(() => {
     // The obsolete all-sound preference must not suppress the retained music.
     try { localStorage.setItem('shoot.sound', 'false'); } catch { /* utility pages */ }
     const Audio = window.AudioContext || window.webkitAudioContext;
-    window.audioCheck = { scheduled: 0, running: false, media: [], cueSeeks: [] };
+    window.audioCheck = { scheduled: 0, running: false, media: [], samples: [] };
     const mediaProto = HTMLMediaElement.prototype;
-    const position = Object.getOwnPropertyDescriptor(mediaProto, 'currentTime');
-    Object.defineProperty(mediaProto, 'currentTime', {
-      ...position,
-      set(value) {
-        if (this instanceof HTMLAudioElement && this.src.includes('arena-fx-v2.mp3')) window.audioCheck.cueSeeks.push(value);
-        return position.set.call(this,value);
-      },
-    });
     const play = mediaProto.play;
     HTMLMediaElement.prototype.play = function () {
       if (this instanceof HTMLAudioElement && !window.audioCheck.media.includes(this)) window.audioCheck.media.push(this);
@@ -356,6 +348,12 @@ async function run(viewport, label) {
       if (this.state === 'running') window.audioCheck.running = true;
       window.audioCheck.scheduled++;
       return orig.call(this);
+    };
+    // Shot sounds are the only stereo buffers; the drum noise is mono.
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.numberOfChannels === 2) window.audioCheck.samples.push({ duration: this.buffer.duration, offset: args[1] });
+      return start.apply(this, args);
     };
   });
   // Software GPU on hosted CI: keep the CSS viewport unchanged while
@@ -605,7 +603,13 @@ async function run(viewport, label) {
   await page.locator('#musicBtn').click();
   assert.equal(await page.locator('#musicBtn').getAttribute('aria-pressed'), 'true');
   await page.waitForFunction(() => window.readAudioStatus().music === 'playing');
+  assert.equal(await page.evaluate(() => window.readAudioStatus().effects), 'ready');
+  await page.locator('#sfxBtn').click();
+  assert.equal(await page.locator('#sfxBtn').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.evaluate(() => window.readAudioStatus().effects), 'disabled');
+  assert.equal(await page.evaluate(() => window.readAudioStatus().music), 'playing', 'the two switches are independent');
+  await page.locator('#sfxBtn').click();
+  assert.equal(await page.evaluate(() => window.readAudioStatus().effects), 'ready');
   await page.click('[data-action="practice"]');
   await page.locator('.shooter-card[data-shooter="dirk"]').click();
   await page.waitForFunction(() => window.__shoot.app.game && window.__shoot.app.game.kind === 'practice');
@@ -620,8 +624,10 @@ async function run(viewport, label) {
   await page.locator('#pauseBtn').click();
   await page.locator('#pause [data-action="restart"]').click();
   assert.equal(await page.evaluate(() => window.__shoot.app.game.flying.length), 0);
-  // All four real contacts must still occur with the sound effects muted.
+  // All four real contacts must be heard.
   await page.evaluate(async () => {
+    window.audioCheck.samples.length = 0;
+    window.contactsAt = Date.now();
     const { createBall, BOARD_Z, BALL_R, RIM_H, RIM_R, RIM_TUBE } = await import('/js/shot.js');
     const { app, world } = window.__shoot;
     const g = app.game;
@@ -642,23 +648,34 @@ async function run(viewport, label) {
   await page.waitForFunction(() => ['board','floor','rim','net'].every((key,i) =>
     window.checkedContacts[i].phys.events.slice(0,window.checkedContacts[i].evIdx).some(e=>e.type===key)
   ),null,{timeout:12000});
+  if (viewport.isMobile) {
+    await page.waitForFunction(() => {
+      const { court } = window.readAudioStatus();
+      const heard = (...keys) => keys.some(key => court[key].lastAudible >= window.contactsAt);
+      return heard('board') && heard('swish') && heard('rim', 'rimSoft') && heard('bounce', 'bounceSoft');
+    }, null, {timeout:12000});
+  }
   const sound = await page.evaluate(() => ({
     status: window.readAudioStatus(), urls: window.audioCheck.media.map(a=>a.src),
-    seeks: window.audioCheck.cueSeeks,
+    samples: window.audioCheck.samples,
   }));
   assert.equal(sound.status.music, 'playing');
-  assert.equal(sound.status.effects, 'disabled');
-  assert.ok(sound.urls.every(url=>url.includes('arena-loop-v3.mp3')));
-  assert.deepEqual(sound.seeks, []);
-  assert.deepEqual(requestedEffects, []);
+  assert.equal(sound.status.effects, 'ready');
+  assert.ok(sound.urls.every(url=>/arena-loop-v3|court-/.test(url)));
+  if (!viewport.isMobile) {
+    assert.ok(new Set(sound.samples.map(s => s.duration)).size >= 3 && sound.samples.length >= 4, JSON.stringify(sound.samples));
+    assert.ok(sound.samples.every(s => s.offset > .1 && s.offset < .2), 'playback starts at the attack: ' + JSON.stringify(sound.samples));
+  }
+  assert.equal(new Set(requestedEffects).size, 6, requestedEffects.join());
+  assert.ok(requestedEffects.every(url => /court-.*-v2\.mp3$/.test(url)), requestedEffects.join());
   assert.equal(await page.locator('#stamina').isVisible(), false);
   await page.locator('#practiceSpots button').nth(2).click();
   await page.waitForTimeout(1300);
   await page.screenshot({ path: path.join(out, `${label}-9-practice-deep.png`) });
   await page.goto(base + 'audio-check/');
   const check = page.locator('audio');
-  assert.equal(await check.count(),1);
-  assert.match(await check.getAttribute('src'), /arena-loop-v3\.mp3$/);
+  assert.equal(await check.count(),7);
+  assert.match(await check.first().getAttribute('src'), /arena-loop-v3\.mp3$/);
   await ctx.close();
 }
 

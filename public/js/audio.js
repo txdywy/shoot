@@ -1,9 +1,11 @@
+import { clipFor, FILES } from './court-audio.js';
 import { createMediaAudio, prefersMediaAudio } from './media-audio.js';
 
-// Temporary game-wide mute. Keep the music engine and effect assets independent.
-const GAME_EFFECTS_ENABLED = false;
+// 目前只放投篮声：打铁、篮板、落地、刷网。
+// 欢呼、倒计时、按钮等其他音效保持静音，要恢复就把名字加进来。
+const LIVE_SFX = new Set(['rim', 'board', 'bounce', 'swish']);
 
-// 全部用 WebAudio 现场合成，不需要音频文件，也没有用任何版权音乐。
+// 音乐用 WebAudio 现场合成；投篮声是 scripts/make-sounds.mjs 算出来的短文件。都没有用版权素材。
 // 三条总线：音效、观众、音乐；音效和观众再送一点到混响（大场馆的回声）。
 // 背景音乐是一段原创的 92 BPM 嘻哈律动（鼓、贝斯、电钢琴和弦），菜单里大声一点，比赛时压低。
 let ctx = null;
@@ -14,6 +16,7 @@ let musicBus = null;
 let verbSend = null;
 let enabled = true;
 let musicOn = true;
+let effectsOn = true;
 let mode = 'menu';
 let noiseBuf = null;
 let pinkBuf = null;
@@ -24,8 +27,9 @@ let media = null;
 
 function nativeAudio() {
   if (!media) {
-    media = createMediaAudio({ effectsEnabled: GAME_EFFECTS_ENABLED });
+    media = createMediaAudio({ effectsEnabled: false });
     media.setSound(enabled);
+    media.setEffects(effectsOn);
     media.setMusic(musicOn);
     media.setMode(mode);
   }
@@ -57,6 +61,15 @@ export function setMusic(on) {
   musicOn = on;
   if (engine === 'media') { nativeAudio().setMusic(on); return; }
   syncMusic();
+}
+
+// 投篮声的开关，和音乐互不影响
+export function setEffects(on) {
+  effectsOn = Boolean(on);
+  if (engine === 'media') { nativeAudio().setEffects(effectsOn); return; }
+  if (!ctx) return;
+  sfxBus.gain.setTargetAtTime(effectsOn ? 1 : 0, ctx.currentTime, 0.03);
+  loadSamples();
 }
 
 // 'menu'：菜单页，音乐大一点、观众小一点；'play'：比赛中，音乐压低让位给球声和观众
@@ -103,7 +116,7 @@ function build() {
   crowdBus = ctx.createGain();
   musicBus = ctx.createGain();
   const lv = LEVEL[mode] || LEVEL.menu;
-  sfxBus.gain.value = 1;
+  sfxBus.gain.value = effectsOn ? 1 : 0;
   crowdBus.gain.value = lv.crowd;
   musicBus.gain.value = musicOn ? lv.music : 0;
   [sfxBus, crowdBus, musicBus].forEach((b) => b.connect(master));
@@ -197,6 +210,7 @@ export function unlockAudio() {
     }
   }
   syncMusic();
+  loadSamples();
   return recovery;
 }
 
@@ -221,23 +235,9 @@ document.addEventListener('visibilitychange', () => {
 export function getAudioStatus() {
   if (engine === 'media') return nativeAudio().status();
   const base = !enabled ? 'disabled' : ready() ? 'ready' : ctx ? 'paused' : 'idle';
-  const fx = GAME_EFFECTS_ENABLED ? base : 'disabled';
+  const fx = effectsOn ? base : 'disabled';
   const music = !enabled || !musicOn ? 'disabled' : schedTimer !== null ? 'playing' : base;
   return { engine, state: music === 'playing' ? music : fx, music, effects: fx };
-}
-
-export function testSound({ forceMedia = false } = {}) {
-  if (!GAME_EFFECTS_ENABLED || !enabled || document.hidden) return Promise.resolve(false);
-  if (forceMedia && engine !== 'media') switchToMedia();
-  if (engine === 'media') return nativeAudio().unlock(true);
-  const recovery = unlockAudio();
-  if (engine === 'media') return nativeAudio().unlock(true);
-  return Promise.resolve(recovery).then(() => {
-    if (!ready()) return false;
-    tone(ctx.currentTime, 660, 0.13, { type: 'triangle', peak: 0.3 });
-    tone(ctx.currentTime + 0.14, 880, 0.24, { type: 'triangle', peak: 0.3 });
-    return true;
-  }).catch(() => false);
 }
 
 function ready() {
@@ -473,6 +473,55 @@ function syncMusic() {
   }
 }
 
+// ---------- 投篮声 ----------
+const samples = new Map(); // 名字 → { buffer, start }
+const lastHit = new Map();
+let loading = false;
+
+// 第一次点屏幕之后再下载（共约 70 KB），解码不占主线程；失败了下次点击再试
+async function loadSamples() {
+  if (loading || !ctx || !effectsOn) return;
+  const missing = Object.entries(FILES).filter(([name]) => !samples.has(name));
+  if (!missing.length) return;
+  loading = true;
+  const audio = ctx;
+  await Promise.all(missing.map(async ([name, file]) => {
+    try {
+      const response = await fetch(new URL('../audio/' + file, import.meta.url));
+      if (!response.ok) return;
+      const buffer = await audio.decodeAudioData(await response.arrayBuffer());
+      // 跳过文件开头给 iPhone 留的安静段；各浏览器解码出来的长度略有不同，所以现场找
+      const data = buffer.getChannelData(0);
+      let first = 0;
+      while (first < data.length && Math.abs(data[first]) < 0.01) first += 1;
+      samples.set(name, { buffer, start: Math.max(0, first / buffer.sampleRate - 0.001) });
+    } catch {
+      // 少一种声音不影响投篮和音乐
+    }
+  }));
+  loading = false;
+}
+
+function playSample(key, { speed, gain, rate = 1 }) {
+  if (!ready() || !effectsOn) return;
+  const t = ctx.currentTime;
+  // 球在筐上连续磕的时候，太密的几下合成一下
+  if (t - (lastHit.get(key) ?? -1) < 0.05) return;
+  const clip = clipFor(key, speed);
+  const sample = samples.get(clip);
+  if (!sample) return;
+  lastHit.set(key, t);
+  const source = ctx.createBufferSource();
+  const level = ctx.createGain();
+  source.buffer = sample.buffer;
+  // 音高、音量每次差一点点，听着不像复读
+  source.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+  // 轻的那份录得就小声，这里补回来，再按力度连续变化
+  level.gain.value = gain * (clip === key ? 1 : 1.7) * (0.93 + Math.random() * 0.14);
+  source.connect(level).connect(sfxBus);
+  source.start(t, sample.start);
+}
+
 // ---------- 音效 ----------
 const synthSfx = {
   // 蓄力：球鞋在地板上轻轻一蹭
@@ -502,44 +551,18 @@ const synthSfx = {
     noise(t, 0.1, { type: 'bandpass', freq: 700, q: 0.8, peak: 0.1, attack: 0.008 });
     if (perfect) tone(t, 880, 0.18, { type: 'triangle', peak: 0.1, slide: 1.5 });
   },
-  swish() {
-    if (!ready()) return;
-    const t = ctx.currentTime;
-    // 刷网："唰"——高频先亮后暗，网绳抖动带一点粗糙
-    const n = noise(t, 0.3, { type: 'bandpass', freq: 5200, q: 0.7, peak: 0.36, attack: 0.012, verb: 0.25 });
-    n.f.frequency.exponentialRampToValueAtTime(2200, t + 0.3);
-    noise(t + 0.02, 0.18, { type: 'highpass', freq: 7000, q: 0.5, peak: 0.12, attack: 0.01 });
+  // clean：没碰筐的空心球，网声更脆更响
+  swish(clean = true) {
+    playSample('swish', { gain: clean ? 0.85 : 0.6, rate: clean ? 1 : 0.94 });
   },
-  rim(speed = 2) {
-    if (!ready()) return;
-    const t = ctx.currentTime;
-    const p = Math.min(0.4, 0.08 + speed * 0.05);
-    // 铁框：几个不成谐波的金属泛音，各自衰减，再加一下撞击声
-    [
-      [410, 0.5, 0.22],
-      [1120, 0.35, 0.45],
-      [2380, 0.22, 0.3],
-      [3710, 0.12, 0.18],
-    ].forEach(([f, d, a]) => tone(t, f * (0.97 + Math.random() * 0.06), d, { type: 'sine', peak: p * a, attack: 0.001, verb: 0.4 }));
-    noise(t, 0.04, { freq: 2800, q: 2.5, peak: p * 0.7, attack: 0.001 });
+  rim(speed = 4) {
+    playSample('rim', { speed, gain: Math.min(0.85, 0.3 + speed * 0.1) });
   },
-  board(speed = 3) {
-    if (!ready()) return;
-    const t = ctx.currentTime;
-    const p = Math.min(0.45, 0.1 + speed * 0.045);
-    // 篮板：闷闷的"嘭"加一点玻璃板的回响
-    tone(t, 150, 0.14, { type: 'sine', peak: p, attack: 0.002, slide: 0.7, verb: 0.3 });
-    noise(t, 0.08, { type: 'lowpass', freq: 1300, q: 0.8, peak: p * 0.8, attack: 0.001 });
-    tone(t, 1850, 0.12, { type: 'sine', peak: p * 0.08, attack: 0.001 });
+  board(speed = 4) {
+    playSample('board', { speed, gain: Math.min(0.85, 0.25 + speed * 0.09) });
   },
-  bounce(speed = 3) {
-    if (!ready()) return;
-    const t = ctx.currentTime;
-    const p = Math.min(0.5, 0.05 + speed * 0.065);
-    // 球砸木地板："咚"，球里的空气共鸣一下，场馆有回声
-    tone(t, 170, 0.18, { type: 'sine', peak: p, attack: 0.001, slide: 0.55, verb: 0.45 });
-    tone(t, 420, 0.07, { type: 'triangle', peak: p * 0.25, attack: 0.001, slide: 0.8 });
-    noise(t, 0.035, { type: 'lowpass', freq: 1200, q: 1, peak: p * 0.6, attack: 0.001 });
+  bounce(speed = 6) {
+    playSample('bounce', { speed, gain: Math.min(0.75, 0.2 + speed * 0.065) });
   },
   cheer(big = false) {
     if (!ready()) return;
@@ -584,7 +607,7 @@ const synthSfx = {
 };
 
 export const sfx = Object.fromEntries(Object.entries(synthSfx).map(([key, fn]) => [key, (...args) => (
-  GAME_EFFECTS_ENABLED ? (engine === 'media' ? nativeAudio().play(key) : fn(...args)) : undefined
+  LIVE_SFX.has(key) && effectsOn ? (engine === 'media' ? nativeAudio().play(key, args[0]) : fn(...args)) : undefined
 )]));
 
 export function vibrate(ms) {

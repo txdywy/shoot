@@ -10,7 +10,8 @@
     "smoke": "node tests/smoke/smoke.mjs",
     "bench": "node tests/perf/bench.mjs",
     "serve": "python3 -m http.server 8080 --directory public",
-    "preload": "node scripts/preload.mjs"
+    "preload": "node scripts/preload.mjs",
+    "sounds": "node scripts/make-sounds.mjs"
   },
   "devDependencies": {
     "playwright": "1.49.1"
