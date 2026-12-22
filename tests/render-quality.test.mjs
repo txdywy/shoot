@@ -105,3 +105,24 @@ test('a phone that gains from lower resolution keeps the lower resolution', () =
   frames(300, 1/45);
   assert.equal(q.level, 1);
 });
+
+test('a capped phone that drops a few frames now and then stays sharp', () => {
+  const {q, changes, frames} = simulate();
+  frames(330, 1/30);
+  assert.equal(q.level, 1.5);
+  for (let i = 0; i < 9; i += 1) { frames(3, 1/15); frames(597, 1/30); }
+  assert.equal(q.level, 1.5);
+  assert.equal(changes.length, 4, 'no visible resolution switches either');
+});
+
+test('after a genuinely heavy spell a capped phone climbs back to the sharpness it had proven', () => {
+  const {q, frames} = simulate();
+  frames(330, 1/30);
+  frames(200, .05);
+  assert.ok(q.level < 1.5);
+  frames(700, 1/30);
+  assert.equal(q.level, 1.5);
+  // 真的一直吃力就不再硬撑
+  frames(600, .05);
+  assert.equal(q.level, 1);
+});

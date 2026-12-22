@@ -489,6 +489,24 @@ async function run(viewport, label) {
   await page.waitForSelector('#pause.show');
   await page.keyboard.press('Enter');
   await page.waitForSelector('#pause:not(.show)', {state:'hidden'});
+  // 走表的比赛先数三下：时间停着，这时再暂停能回到暂停页
+  const counting = await page.evaluate(() => {
+    const g = window.__shoot.app.game;
+    const count = document.getElementById('countdown');
+    const shown = (id) => document.getElementById(id).classList.contains('show');
+    const click = (sel) => document.querySelector(sel).click();
+    click('#pauseBtn');
+    if (!shown('pause')) click('#pauseBtn');
+    const left = g.round.timeLeft;
+    click('#pause [data-action="resume"]');
+    const during = [count.textContent, g.paused, shown('pause')];
+    click('#pauseBtn');
+    const again = [count.textContent, g.paused, shown('pause')];
+    click('#pause [data-action="resume"]');
+    return { during, again, frozen: g.round.timeLeft === left };
+  });
+  assert.deepEqual(counting, { during: ['3', true, false], again: ['', true, true], frozen: true });
+  await page.waitForFunction(() => !window.__shoot.app.game.paused, null, {timeout: 6000});
   const before = await page.evaluate(() => {
     const remaining = window.__shoot.app.game.round.timeLeft;
     const until = performance.now() + 350;
@@ -581,10 +599,13 @@ async function run(viewport, label) {
   const report = await page.evaluate(() => ({
     shown: !document.getElementById('endReport').hidden,
     dots: document.querySelectorAll('#endReport circle').length,
-    logged: window.__shoot.app.game.shotLog.length,
+    logged: window.__shoot.app.game.shotLog.filter((s) => !s.timeout).length,
+    timeouts: window.__shoot.app.game.shotLog.filter((s) => s.timeout).length,
+    summary: document.querySelector('#endReport [data-report-count]').textContent,
     advice: document.querySelector('#endReport [data-report-advice]').textContent,
   }));
   assert.ok(report.shown && report.dots === report.logged && report.dots >= 3 && report.advice.length > 5, JSON.stringify(report));
+  assert.equal(/超时/.test(report.summary), report.timeouts > 0, JSON.stringify(report));
   await page.locator('#endReport').scrollIntoViewIfNeeded();
   await peek(page, `${label}-end`);
   await page.keyboard.press('Enter');
@@ -979,6 +1000,12 @@ async function robustStory() {
   await lost.goto(base);
   await lost.waitForSelector('#bootRetry:not([hidden])', { timeout: 10000 });
   assert.match(await lost.locator('#loading .loading-text').textContent(), /没加载成功/);
+  // 老浏览器认不出新语法：说清楚要换浏览器
+  const old = await broken.newPage();
+  await old.route('**/js/arms.js', (route) => route.fulfill({ contentType: 'text/javascript', body: 'a ???= 1;' }));
+  await old.goto(base);
+  await old.waitForSelector('#bootRetry:not([hidden])', { timeout: 10000 });
+  assert.match(await old.locator('#loading .loading-text').textContent(), /版本太旧/);
   await peek(lost, 'boot-failed');
   // 没有 WebGL：保留“换浏览器”的说明，不被通用提示盖掉
   const plain = await broken.newPage();

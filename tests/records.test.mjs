@@ -63,3 +63,15 @@ test('broken or partial saves do not crash the game', () => {
     assert.equal(r.save('hard', 'contest', 'curry', 9), true);
   }
 });
+
+test('two open tabs keep each other\'s records', () => {
+  const store = memory();
+  const a = createRecords(store);
+  const b = createRecords(store);
+  a.save('easy', 'contest', 'curry', 30);
+  assert.equal(b.save('hard', 'contest', 'bird', 12), true);
+  assert.equal(b.save('easy', 'contest', 'curry', 28), false, 'the other tab already did better');
+  const later = createRecords(store);
+  assert.equal(later.get('easy', 'contest', 'curry'), 30);
+  assert.equal(later.get('hard', 'contest', 'bird'), 12);
+});

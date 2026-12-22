@@ -37,10 +37,21 @@ export function createRecords(store) {
     store.set('records', data);
   }
 
+  // 另一个标签页也可能刚破了纪录：写之前先把存档里更好的成绩并进来，不互相盖掉
+  function merge() {
+    const now = table(store.get('records', null));
+    for (const d of Object.keys(data)) {
+      for (const kind of KINDS) {
+        for (const [id, v] of Object.entries(table(table(now[d])[kind]))) put(d, kind, id, v);
+      }
+    }
+  }
+
   return {
     get: (difficulty, kind, id) => data[difficulty][kind][id] ?? 0,
     // 破了纪录才存，返回有没有破
     save(difficulty, kind, id, value) {
+      merge();
       const record = put(difficulty, kind, id, value);
       if (record) store.set('records', data);
       return record;
