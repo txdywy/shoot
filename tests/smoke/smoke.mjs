@@ -1165,6 +1165,12 @@ async function dailyStory() {
     await page.waitForFunction(() => window.__shoot.app.game?.daily && window.__shoot.app.game.started, null, { timeout: 8000 });
     assert.equal(await page.evaluate(() => window.__shoot.app.shooter.id), spec.shooter);
     assert.match(await page.locator('#hudTarget').innerText(), mode === 'world' ? /40 秒内 ★★★/ : /再得 \d+ 分 ★/);
+    const overlap = await page.evaluate(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const [t, l, r] = [box('#hudTarget'), box('.hud-score'), box('.hud-time')];
+      return document.getElementById('hud').classList.contains('no-dots') && (t.left < l.right || t.right > r.left);
+    });
+    assert.equal(overlap, false, `${mode}：顶上的目标提示压住了得分或时间框`);
     if (mode !== 'quick') await peek(page, `daily-${mode}`);
     const jump = mode === 'clock' || mode === 'world';
     await page.evaluate((mode) => {

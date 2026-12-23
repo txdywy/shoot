@@ -1364,6 +1364,8 @@ body { touch-action: manipulation; }
 .daily-result b { font-size: 30px; line-height: 1.1; letter-spacing: 6px; text-indent: 6px; display: block; color: #ffd76a; }
 .daily-result p { margin: 4px 0 0; font-size: 14px; color: #e6f5ff; }
 .end-daily-back { margin: 0 0 12px; min-height: 44px; padding: 10px; font-size: 15px; }
+/* 左边多一个暂停键，提示往右挪到得分框和时间框的正中，窄屏才不会压住得分 */
+.hud.has-target.no-dots .hud-target { left: calc(50% + 21px); }
 /* 顶上有目标时，点位名让开一行 */
 .hud.has-target.no-dots .hud-spot { top: calc(70px + var(--safe-top)); }
 @media (max-height: 520px) { .hud.has-target.no-dots .hud-spot { top: calc(34px + var(--safe-top)); } }
