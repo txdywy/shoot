@@ -44,7 +44,7 @@
     }
   </script>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=31" />
+  <link rel="stylesheet" href="css/style.css?v=32" />
   <link rel="stylesheet" href="css/audio-check.css?v=2" />
   <link rel="stylesheet" href="/css/loader-ball.css?v=1" />
   <!-- 模块预加载：npm run preload 自动生成 -->
@@ -58,6 +58,7 @@
   <link rel="modulepreload" href="js/contest.js" />
   <link rel="modulepreload" href="js/control.js" />
   <link rel="modulepreload" href="js/court-audio.js" />
+  <link rel="modulepreload" href="js/daily.js" />
   <link rel="modulepreload" href="js/face-models.js" />
   <link rel="modulepreload" href="js/fx.js" />
   <link rel="modulepreload" href="js/hoop-fx.js" />
@@ -107,6 +108,10 @@
       <div class="home-lineup" id="homeLineup" aria-label="精选射手"></div>
       <div class="home-btns">
         <button class="btn primary" data-action="contest">开始三分大赛</button>
+        <button class="daily-btn" id="dailyBtn" type="button" data-action="daily">
+          <span><b>今日挑战</b><small id="dailyBtnTask"></small></span>
+          <span class="daily-btn-state"><i id="dailyBtnStars"></i><small id="dailyBtnStreak"></small></span>
+        </button>
         <div class="home-row">
           <button class="btn" data-action="practice">自由练习</button>
           <button class="btn jump-btn" data-action="jump">跳投练习</button>
@@ -128,6 +133,27 @@
         <button class="chip" id="rulesBtn">规则</button>
       </div>
       <div class="audio-tools"><a class="audio-help" href="/audio-check/">试听声音</a> <span class="fan-note">非官方球迷游戏</span></div>
+    </div>
+  </section>
+
+  <!-- 每日挑战 -->
+  <section id="daily" class="screen scroll" aria-labelledby="dailyTitle">
+    <div class="screen-head">
+      <button class="icon-btn" data-action="back-home" aria-label="返回">‹</button>
+      <h2 id="dailyTitle">今日挑战</h2>
+      <button class="btn primary start-cta" type="button" data-action="daily-go">开始挑战</button>
+    </div>
+    <div class="daily-wrap">
+      <p class="daily-date" id="dailyDate"></p>
+      <h3 class="daily-mode" id="dailyMode"></h3>
+      <p class="daily-desc" id="dailyDesc"></p>
+      <div class="result-lineup" id="dailyPlayer"></div>
+      <ol class="daily-goals" id="dailyGoals" aria-label="星级目标"></ol>
+      <p class="hint" id="dailyLevel"></p>
+      <p class="daily-best" id="dailyBest"></p>
+      <ol class="daily-week" id="dailyWeek" aria-label="最近七天"></ol>
+      <p class="daily-streak" id="dailyStreak"></p>
+      <p class="hint">每天北京时间 0 点换题，所有人当天的射手和玩法都一样。</p>
     </div>
   </section>
 
@@ -379,8 +405,10 @@
       </div>
       <div class="result-lineup" id="roundLineup"></div>
       <p class="end-note" id="endNote"></p>
+      <div class="daily-result" id="endDaily" role="status" hidden></div>
       <div class="new-badges" id="endBadges" hidden></div>
       <button class="btn primary result-next" data-action="end-next" id="endNext">看榜单</button>
+      <button class="btn end-daily-back" data-action="daily" id="endDailyBack" type="button" hidden>看今日挑战</button>
       <dl class="round-stats" id="endLine" aria-label="本轮数据"></dl>
       <div class="release-report" id="endReport" hidden>
         <div class="rack-heading"><h3>出手节奏</h3><span data-report-count></span></div>
@@ -401,6 +429,7 @@
       </div>
       <div class="result-lineup" id="jumpEndLineup"></div>
       <p class="end-note" id="jumpEndNote"></p>
+      <div class="daily-result" id="jumpEndDaily" role="status" hidden></div>
       <div class="new-badges" id="jumpEndBadges" hidden></div>
       <dl class="round-stats" id="jumpEndLine" aria-label="本次数据"></dl>
       <div class="release-report" id="jumpEndReport" hidden>
@@ -424,7 +453,7 @@
   <div id="rotateTip" class="rotate-tip"></div>
 
   <noscript>这个游戏需要开启 JavaScript。</noscript>
-  <script type="module" src="js/main.js?v=45" onerror="bootFailed('没加载成功，点一下重试。')"></script>
+  <script type="module" src="js/main.js?v=46" onerror="bootFailed('没加载成功，点一下重试。')"></script>
   <script nomodule>bootFailed('这个浏览器版本太旧，打不开 3D 画面。请换用最新版浏览器。');</script>
 </body>
 </html>

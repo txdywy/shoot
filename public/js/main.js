@@ -24,6 +24,7 @@ import { drawJersey, jerseyDataUrl } from './jersey.js';
 import { paintReport, recentTrend } from './report.js';
 import { createRecords, DIFF_TEXT } from './records.js';
 import { createCareer, nextBadge, badgeCard, badgeStrip } from './career.js';
+import { DAILY_MODES, createDaily, dailyHint, dailySpec, dailyVerdict, dayNumber, goalsFor, starText } from './daily.js';
 import { coachStart, coachNext, COACH_MAKES } from './coach.js';
 import { sfx, unlockAudio, previewShot, setEffects, setMusic, setMusicMode, vibrate } from './audio.js';
 import {
@@ -71,6 +72,7 @@ const settings = {
 };
 if (!DIFF_TEXT[settings.difficulty]) settings.difficulty = 'easy';
 const records = createRecords(store);
+const daily = createDaily(store);
 const career = createCareer(store); // 要在 records 之后：以前的成绩从那里补进来
 // 从没投过球的人，第一次上场前先热身；以前玩过的不打扰
 let needCoach = !store.get('coach', false) && !settings.hintSeen;
@@ -138,9 +140,9 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 
 // ---------- 屏幕切换 ----------
-const SCREENS = ['loading', 'home', 'honors', 'rules', 'select', 'money', 'jump', 'board', 'pause', 'roundEnd', 'jumpEnd'];
+const SCREENS = ['loading', 'home', 'daily', 'honors', 'rules', 'select', 'money', 'jump', 'board', 'pause', 'roundEnd', 'jumpEnd'];
 // 这几个页面是不透明的：打开时不用画 3D
-const OPAQUE = new Set(['loading', 'honors', 'select', 'money', 'jump', 'board', 'roundEnd', 'jumpEnd']);
+const OPAQUE = new Set(['loading', 'daily', 'honors', 'select', 'money', 'jump', 'board', 'roundEnd', 'jumpEnd']);
 let coverOpaque = true;
 function show(id) {
   SCREENS.forEach((s) => $(s).classList.toggle('show', s === id));
@@ -176,6 +178,12 @@ function refreshHome() {
     best ? `${level}最佳 ${best.score} 分 · ${getShooter(best.id).nameCn}` : records.any() ? `${level}难度还没有成绩` : '',
     honors.titles ? `${honors.titles} 次夺冠` : '',
   ].filter(Boolean).join(' · ');
+  const today = todaySpec();
+  const state = daily.status(today.day);
+  $('dailyBtnTask').textContent = `${getShooter(today.shooter).nameCn} · ${DAILY_MODES[today.mode].name}`;
+  $('dailyBtnStars').textContent = starText(state.stars);
+  $('dailyBtnStreak').textContent = state.streak ? `连续 ${state.streak} 天` : '';
+  $('dailyBtn').classList.toggle('done', state.stars > 0);
   const fresh = honors.list.filter((b) => b.fresh).length;
   $('honorsBtn').textContent = fresh ? `荣誉室 · ${fresh} 枚新徽章` : '荣誉室';
   $('honorsBtn').classList.toggle('fresh', fresh > 0);
@@ -267,6 +275,12 @@ document.addEventListener('click', (e) => {
     app.mode = 'jump';
     resetRoster();
     openSelect();
+  } else if (a === 'daily') {
+    openDaily();
+  } else if (a === 'daily-go' || (a === 'jump-again' && app.game?.daily)) {
+    startDaily();
+  } else if (a === 'jump-menu' && app.game?.daily) {
+    openDaily();
   } else if (a === 'honors') {
     openHonors();
   } else if (a === 'warmup') {
@@ -309,6 +323,70 @@ function goHome() {
   showHud(false);
   refreshHome();
   show('home');
+}
+
+// ---------- 每日挑战 ----------
+const DAILY_IDS = SHOOTERS.map((s) => s.id);
+function todaySpec() {
+  return dailySpec(dayNumber(), DAILY_IDS);
+}
+
+function openDaily() {
+  stopGame();
+  showHud(false);
+  app.screen = 'daily';
+  const spec = todaySpec();
+  const mode = DAILY_MODES[spec.mode];
+  const state = daily.status(spec.day);
+  const [, month, date] = spec.key.split('-').map(Number);
+  $('dailyDate').textContent = `${month} 月 ${date} 日`;
+  $('dailyPlayer').innerHTML = shooterTicket(rosterIndex.get(spec.shooter), '今日射手', state.stars ? 'made' : 'ready');
+  $('dailyMode').textContent = mode.name;
+  $('dailyDesc').textContent = mode.desc + (mode.seconds ? `花球架在 ${spec.moneyRack + 1} 号位。` : '');
+  $('dailyGoals').innerHTML = goalsFor(spec.mode, settings.difficulty).map((goal, i) =>
+    `<li class="${state.stars > i ? 'on' : ''}"><b>${'★'.repeat(i + 1)}</b><span>${goal} ${mode.unit}${mode.less ? '内' : ''}</span></li>`).join('');
+  $('dailyLevel').textContent = `目标按${DIFF_TEXT[settings.difficulty]}难度，可以回首页换。`;
+  const best = mode.less ? state.best.toFixed(1) : state.best;
+  $('dailyBest').textContent = state.tries ? `今天最好：${best} ${mode.unit}（${DIFF_TEXT[state.diff] || ''}）· 试了 ${state.tries} 次` : '今天还没试过，不限次数。';
+  $('dailyWeek').innerHTML = daily.week(spec.day).map((d) => {
+    const label = '日一二三四五六'[(d.day + 4) % 7];
+    return `<li class="${d.stars ? 'on' : ''}${d.today ? ' today' : ''}" aria-label="周${label}${d.stars ? ` ${d.stars} 星` : ' 未过关'}"><span>${d.today ? '今天' : label}</span><b>${d.stars || '·'}</b></li>`;
+  }).join('');
+  $('dailyStreak').textContent = state.streak
+    ? `连续过关 ${state.streak} 天${state.stars ? '，明天再来' : '，今天过关就再加一天'}` : '拿到一星就算过关，连着几天都过关能解锁徽章。';
+  show('daily');
+  $('daily').scrollTop = 0;
+}
+
+function startDaily(spec = todaySpec()) {
+  if (needCoach) return startCoach(() => startDaily(spec));
+  const s = rosterIndex.get(spec.shooter);
+  app.shooter = s;
+  preloadPortraitReactions(s.id);
+  world.arms.setShooter(withPeakLook(s));
+  app.moneyRack = spec.moneyRack;
+  const { seconds } = DAILY_MODES[spec.mode];
+  if (seconds) playRound('daily', seconds, null, spec);
+  else startJump(spec);
+}
+
+// 顶上那行：离下一颗星还差多少
+function paintDailyHint(g) {
+  if (!g.daily) return;
+  const { mode } = g.daily;
+  const value = mode === 'world' ? Math.ceil(g.jump.elapsed) : mode === 'clock' ? g.jump.score : g.round.score;
+  const text = dailyHint(mode, settings.difficulty, value);
+  if ($('hudTarget').textContent !== text) $('hudTarget').textContent = text;
+}
+
+// 结算页上的今日挑战结果；不是每日挑战就收起来
+function paintDailyResult(g, id, value) {
+  const host = $(id);
+  host.hidden = !g.daily;
+  if (!g.daily) return;
+  const result = daily.finish(g.daily, settings.difficulty, value);
+  career.daily(result.streak);
+  host.innerHTML = `<b aria-label="${result.stars} 星">${starText(result.stars)}</b><p>${dailyVerdict(g.daily.mode, settings.difficulty, value, result)}</p>`;
 }
 
 // ---------- 荣誉室 ----------
@@ -804,6 +882,7 @@ function simulateFinalWithoutMe() {
 
 function afterRound() {
   const g = app.game;
+  if (g?.daily) return startDaily();
   if (app.mode === 'practice' || app.mode === 'jump') return;
   const c = app.contest;
   const kind = g.kind;
@@ -910,6 +989,7 @@ function newGame(kind, seconds) {
     practiceShots: 0,
     session: {}, // 练习里每个点位的命中/出手
     perfects: 0,
+    daily: null, // 每日挑战的题目
     coach: null, // 第一次玩的热身
     shotLog: [], // 每一球的出手时机，结算页的“出手节奏”用
     bestStreak: 0,
@@ -991,11 +1071,12 @@ function placeCamera(pos) {
   camera.lookAt(HOOP_LOOK);
 }
 
-function playRound(kind, seconds, target = null) {
+function playRound(kind, seconds, target = null, dailyTask = null) {
   stopGame();
   app.mode = 'contest';
   const g = newGame(kind, seconds);
   g.target = target;
+  g.daily = dailyTask;
   app.game = g;
   world.setRacks(g.round.spots);
   world.setHandBall(g.round.currentBall.type);
@@ -1199,12 +1280,13 @@ $('jumpCourt').addEventListener('click', (e) => {
   renderJumpMenu();
 });
 
-function startJump() {
+function startJump(dailyTask = null) {
   stopGame();
   app.mode = 'jump';
-  const mode = app.jumpMode;
+  const mode = dailyTask ? dailyTask.mode : app.jumpMode;
   const g = newGame('jump', Infinity);
   g.jumpShooter = jumpShooter(app.shooter);
+  g.daily = dailyTask;
   const first = mode === 'world' ? WORLD_ROUTE[0] : mode === 'clock' ? nextClockSpot(null).id : app.jumpSpot;
   g.jump = {
     mode, spotId: first,
@@ -1414,6 +1496,7 @@ function updateJumpTime(g) {
   lastTimeText = text;
   $('hudTime').textContent = text;
   $('hudTime').parentElement.classList.toggle('low', j.mode === 'clock' && t <= 10 && t > 0);
+  if (j.mode === 'world') paintDailyHint(g);
   // 场馆大屏是贴图，环游世界只按整秒刷新，省一点开销
   const big = j.mode === 'world' ? Math.floor(t).toString() : t > 0 ? text : '0.0';
   if (big !== j.bigText) {
@@ -1488,7 +1571,7 @@ function showJumpEnd(g) {
     big = `${j.made}`;
     unit = `/ ${j.shots} 球`;
   }
-  $('jumpEndPhase').textContent = `跳投练习 · ${JUMP_MODES[j.mode].name}`;
+  $('jumpEndPhase').textContent = `${g.daily ? '今日挑战' : '跳投练习'} · ${JUMP_MODES[j.mode].name}`;
   $('jumpEndScore').textContent = big;
   $('jumpEndUnit').textContent = unit;
   $('jumpEndLineup').innerHTML = shooterTicket(s, '跳投射手', note.startsWith('新纪录') || note.includes('第一') ? 'hot' : 'ready');
@@ -1503,7 +1586,7 @@ function showJumpEnd(g) {
   $('jumpEndLine').innerHTML = stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
   const markers = JUMP_SPOTS.filter((spot) => j.session[spot.id]).map((spot) => sessionMarker(spot, j.session[spot.id]));
   if (j.world.done) career.world();
-  finishPracticePage(g, markers, '换玩法或点位');
+  finishPracticePage(g, markers, g.daily ? '看今日挑战' : '换玩法或点位', j.mode === 'world' ? Math.round(j.finalTime * 10) / 10 : j.score);
 }
 
 // 自由练习也有个小结：总命中、每个点位的命中和出手节奏
@@ -1535,7 +1618,8 @@ function sessionMarker(spot, row) {
   return { spot, fill: HEAT_COLORS[level], label: row[1] > 9 ? String(row[0]) : `${row[0]}/${row[1]}`, ink: level === 'warm' || level === 'cool' ? '#0b1328' : '#fff' };
 }
 
-function finishPracticePage(g, markers, menuText) {
+function finishPracticePage(g, markers, menuText, value = 0) {
+  paintDailyResult(g, 'jumpEndDaily', value);
   $('jumpEndCourt').innerHTML = courtSvg(markers);
   $('jumpEndCourtWrap').hidden = !markers.length;
   $('jumpEnd').querySelector('[data-action="jump-menu"]').textContent = menuText;
@@ -1602,6 +1686,7 @@ function restartRound() {
   const g = app.game;
   if (!g) return goHome();
   if (g.coach) return startCoach(g.coach.next);
+  if (g.daily) return startDaily(g.daily);
   if (g.kind === 'practice') return startPractice();
   if (g.kind === 'jump') return startJump();
   playRound(g.kind, g.seconds, g.target);
@@ -1723,8 +1808,8 @@ function bigScreen() {
   const s = app.shooter;
   if (!g || !s) return;
   if (g.kind === 'practice') world.drawBig(s.nameEn.toUpperCase(), `#${s.number}`, 'PRACTICE');
-  else if (g.kind === 'jump') world.drawBig(s.nameEn.toUpperCase(), g.jump.mode === 'clock' ? String(g.jump.score) : `#${s.number}`, 'JUMP SHOT');
-  else world.drawBig(s.nameEn.toUpperCase(), String(g.round.score), g.kind === 'final' ? 'CHAMPIONSHIP ROUND' : '3-POINT CONTEST');
+  else if (g.kind === 'jump') world.drawBig(s.nameEn.toUpperCase(), g.jump.mode === 'clock' ? String(g.jump.score) : `#${s.number}`, g.daily ? 'DAILY CHALLENGE' : 'JUMP SHOT');
+  else world.drawBig(s.nameEn.toUpperCase(), String(g.round.score), g.daily ? 'DAILY CHALLENGE' : g.kind === 'final' ? 'CHAMPIONSHIP ROUND' : '3-POINT CONTEST');
 }
 
 function setupHud() {
@@ -1755,6 +1840,8 @@ function setupHud() {
   $('jumpBar').classList.toggle('show', jump);
   meter.classList.toggle('jump', jump);
   $('hudTarget').textContent = g.target !== null && g.target !== undefined ? `领先需要 ${g.target + 1} 分` : '';
+  paintDailyHint(g);
+  $('hud').classList.toggle('has-target', !!$('hudTarget').textContent);
   $('hudStreak').classList.remove('show');
   if (!practice) renderDots();
   updateTime();
@@ -2688,6 +2775,7 @@ function resolveShot(g, f) {
     }
     renderDots();
   }
+  if (made) paintDailyHint(g);
   if (g.coach) coachEvent(g, f.timeout ? { type: 'timeout' } : { type: 'shot', ...f.entry });
   else if (!f.timeout) {
     career.shot({
@@ -2761,7 +2849,7 @@ function finishRound(g) {
   paintReport($('endReport'), g.shotLog);
   const previousBest = records.get(settings.difficulty, 'contest', app.shooter.id);
   const summary = summarizeRound({ round: g.round, seconds: g.seconds, target: g.target, previousBest });
-  const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '首轮加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛' }[g.kind];
+  const phase = { qualifying: 'ROUND 1 · 首轮', tiebreak: '首轮加赛', final: 'FINAL · 决赛', finalTie: '决赛加赛', daily: '今日挑战' }[g.kind];
   $('endPhase').textContent = phase;
   $('endScore').textContent = summary.score;
   $('endScore').nextElementSibling.textContent = `/ ${summary.maximum}`;
@@ -2783,6 +2871,9 @@ function finishRound(g) {
   } : undefined);
   $('roundLineup').innerHTML = shooterTicket(app.shooter, '本轮射手', summary.record ? 'hot' : summary.mood === 'close' ? 'miss' : 'ready');
   records.save(settings.difficulty, 'contest', app.shooter.id, summary.score);
+  paintDailyResult(g, 'endDaily', summary.score);
+  $('endNext').textContent = g.daily ? '再试一次' : '看榜单';
+  $('endDailyBack').hidden = !g.daily;
   career.round({ id: app.shooter.id, score: summary.score, perfects: g.perfects });
   paintBadges('endBadges');
   app.screen = 'roundEnd';

@@ -5,7 +5,7 @@ const table = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
 const ADD = ['shots', 'made', 'perfect', 'rounds', 'sweeps', 'clutch', 'hardTitles', 'logos', 'worlds']; // 累加
-const MAX = ['streak', 'roundPerfect', 'roundBest', 'apexStreak']; // 取最高
+const MAX = ['streak', 'roundPerfect', 'roundBest', 'apexStreak', 'dailyStreak']; // 取最高
 
 const titleCount = (titles) => Object.values(table(titles)).reduce((n, v) => n + count(v), 0);
 
@@ -23,6 +23,8 @@ export const BADGES = [
   { id: 'champ', glyph: '冠', name: '三分王', desc: '拿下一次三分大赛冠军', goal: 1, of: (c) => c.titles },
   { id: 'dynasty', glyph: '冠×3', name: '三冠王朝', desc: '累计拿下 3 次冠军', goal: 3, of: (c) => c.titles },
   { id: 'hardchamp', glyph: '硬', name: '硬核冠军', desc: '在硬核难度夺冠', goal: 1, of: (c) => c.hardTitles },
+  { id: 'daily3', glyph: '3天', name: '三天不断', desc: '每日挑战连续过关 3 天', goal: 3, of: (c) => c.dailyStreak },
+  { id: 'daily7', glyph: '7天', name: '一周全勤', desc: '每日挑战连续过关 7 天', goal: 7, of: (c) => c.dailyStreak },
   { id: 'cast', glyph: '星', name: '群星会', desc: '用 10 位射手各打完一轮比赛', goal: 10, of: (c) => c.used.length },
   { id: 'sky', glyph: '空', name: '空中之王', desc: '跳投连续 3 次顶点出手', goal: 3, of: (c) => c.apexStreak },
   { id: 'world', glyph: '环', name: '环游世界', desc: '走完一次环游世界', goal: 1, of: (c) => c.worlds },
@@ -110,6 +112,7 @@ export function createCareer(store) {
       pending.used = [...new Set([...pending.used, id])];
     },
     world() { pending.worlds += 1; },
+    daily(streak) { pending.dailyStreak = Math.max(pending.dailyStreak, count(streak)); },
     title(id, difficulty) {
       const all = titles();
       store.set('titles', { ...all, [id]: count(all[id]) + 1 });
