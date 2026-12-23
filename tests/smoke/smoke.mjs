@@ -859,7 +859,7 @@ async function resultStory() {
   await page.waitForSelector('#honors.show');
   assert.match(await page.locator('#honorStats').innerText(), /1 次/);
   assert.match(await page.locator('#honorTitles').innerText(), /佩贾[\s\S]*夺冠 1 次/);
-  assert.equal(await page.locator('#honorBadges .badge').count(), 16);
+  assert.equal(await page.locator('#honorBadges .badge').count(), 18);
   assert.ok(await page.locator('#honorBadges .badge.on').count() >= 3);
   assert.match(await page.locator('#honorBests').innerText(), /40 分/);
   assert.ok(await page.locator('#honors').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
@@ -1125,6 +1125,94 @@ async function coachStory() {
   }
 }
 
+// 每日挑战：四种玩法各固定一天，从首页走到结算；过关后首页和本周格子都亮
+async function dailyStory() {
+  const { dailySpec, dayNumber } = await import('../../public/js/daily.js');
+  const { SHOOTERS } = await import('../../public/js/shooters.js');
+  const ids = SHOOTERS.map((s) => s.id);
+  const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } });
+  await veteran(context);
+  const page = await context.newPage();
+  watch(page, 'daily');
+  await page.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+  const today = dayNumber();
+  for (const [i, mode] of ['contest', 'quick', 'clock', 'world'].entries()) {
+    let day = today;
+    while (dailySpec(day, ids).mode !== mode) day += 1;
+    const spec = dailySpec(day, ids);
+    // 昨天、前天都过了关：今天再过一次就是连续三天
+    await page.addInitScript(({ at, last }) => {
+      const real = Date.now;
+      const shift = at - real();
+      Date.now = () => real() + shift;
+      if (last && !sessionStorage.getItem('seeded' + last)) {
+        localStorage.setItem('shoot.daily', JSON.stringify({ days: {}, last, streak: 2, bestStreak: 2 }));
+        sessionStorage.setItem('seeded' + last, '1');
+      }
+    }, { at: day * 86400000, last: day - 1 });
+    await page.goto(base + '?dpr=.65');
+    await page.waitForSelector('#home.show', { timeout: 20000 });
+    assert.match(await page.locator('#dailyBtn').innerText(), /连续 2 天/);
+    if (!i) await peek(page, 'daily-home');
+    await page.locator('#dailyBtn').click();
+    await page.waitForSelector('#daily.show');
+    assert.equal(await page.locator('#dailyGoals li').count(), 3);
+    assert.equal(await page.locator('#dailyWeek li').count(), 7);
+    assert.ok(await page.locator('#daily').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await assertStartVisible(page, '#daily [data-action="daily-go"]');
+    if (!i) await peek(page, 'daily-page', 'disabled');
+    await page.click('#daily [data-action="daily-go"]');
+    await page.waitForFunction(() => window.__shoot.app.game?.daily && window.__shoot.app.game.started, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => window.__shoot.app.shooter.id), spec.shooter);
+    assert.match(await page.locator('#hudTarget').innerText(), mode === 'world' ? /40 秒内 ★★★/ : /再得 \d+ 分 ★/);
+    const overlap = await page.evaluate(() => {
+      const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const [t, l, r] = [box('#hudTarget'), box('.hud-score'), box('.hud-time')];
+      return document.getElementById('hud').classList.contains('no-dots') && (t.left < l.right || t.right > r.left);
+    });
+    assert.equal(overlap, false, `${mode}：顶上的目标提示压住了得分或时间框`);
+    if (mode !== 'quick') await peek(page, `daily-${mode}`);
+    const jump = mode === 'clock' || mode === 'world';
+    await page.evaluate((mode) => {
+      const { app, resolveShot } = window.__shoot;
+      const g = app.game;
+      const at = performance.now() / 1000;
+      if (mode === 'clock') { g.jump.score = 50; g.jump.clockEnd = at - .01; return; }
+      if (mode === 'world') {
+        g.jump.startedAt = at - 30;
+        for (let k = 0; k < 10; k += 1) resolveShot(g, { shot: { jump: true, practice: true, type: 'regular', points: 0, spotId: g.jump.spotId }, phys: { made: true } });
+        return;
+      }
+      for (let k = 0; k < 20; k += 1) g.round.resolve(g.round.take(), true);
+      g.round.timeLeft = 0;
+      g.round.over = g.over = true;
+      g.endAt = at - .01;
+    }, mode);
+    await page.waitForSelector(jump ? '#jumpEnd.show' : '#roundEnd.show', { timeout: 8000 });
+    const result = page.locator(jump ? '#jumpEndDaily' : '#endDaily');
+    assert.match(await result.innerText(), /★★[★☆][\s\S]*连续 3 天/);
+    if (!i) assert.match(await page.locator('#endBadges').innerText(), /三天不断/);
+    if (!i || mode === 'clock') await peek(page, `daily-end-${mode}`, 'disabled');
+    await page.click(jump ? '#jumpEnd [data-action="jump-menu"]' : '#endDailyBack');
+    await page.waitForSelector('#daily.show');
+    assert.equal(await page.locator('#dailyWeek .today.on').count(), 1);
+    await page.click('#daily [data-action="daily-go"]');
+    await page.waitForFunction(() => window.__shoot.app.game?.daily);
+    await page.locator('#pauseBtn').click();
+    await page.locator('#pause [data-action="restart"]').click();
+    assert.equal(await page.evaluate(() => window.__shoot.app.game.daily.day), day, 'restart keeps the challenge');
+    await page.locator('#pauseBtn').click();
+    await page.locator('#pause [data-action="quit"]').click();
+    assert.match(await page.locator('#dailyBtn').innerText(), /★★[\s\S]*连续 3 天/);
+    // 普通比赛不带挑战
+    await page.click('#home [data-action="jump"]');
+    await page.locator('.shooter-card').first().click();
+    await page.click('#jump [data-action="jump-go"]');
+    assert.equal(await page.evaluate(() => [window.__shoot.app.game.daily, document.getElementById('hudTarget').textContent].join()), ',');
+  }
+  await context.close();
+}
+
 try {
   if (process.env.SHOOT_RESULTS_ONLY !== '1') {
     await run({ ...devices['iPhone 13'], viewport: { width: 320, height: 568 } }, 'phone');
@@ -1134,6 +1222,7 @@ try {
   await jumpStory();
   await robustStory();
   await coachStory();
+  await dailyStory();
 } finally {
   for (const [name, data] of shots) console.log(`SHOT ${name} ${data}`);
   await browser.close();

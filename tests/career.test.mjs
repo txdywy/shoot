@@ -37,6 +37,7 @@ test('every badge can be reached through real play events', () => {
   for (let i = 1; i <= 1000; i += 1) c.shot({ made: true, perfect: true, streak: i, sweep: i === 5, clutch: i === 9, logo: i <= 10, apexStreak: Math.min(i, 3) });
   for (let i = 0; i < 10; i += 1) c.round({ id: `p${i}`, score: 31, perfects: 12 });
   c.world();
+  c.daily(7);
   for (let i = 0; i < 3; i += 1) c.title('curry', i ? 'easy' : 'hard');
   assert.deepEqual(ids(c.save()).sort(), ids(BADGES).sort());
   assert.deepEqual(c.summary().champions, [['curry', 3]]);
